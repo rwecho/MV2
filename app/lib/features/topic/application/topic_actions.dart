@@ -134,8 +134,9 @@ class TopicActionsController extends Notifier<TopicActionsState> {
       state.thankedReplies.contains(replyId) || serverValue;
 
   /// 埋点结果映射:写入终态 → success / failed / auth_required。
-  String _resultOf(Failure? failure) =>
-      failure == null ? 'success' : (failure is AuthFailure ? 'auth_required' : 'failed');
+  String _resultOf(Failure? failure) => failure == null
+      ? 'success'
+      : (failure is AuthFailure ? 'auth_required' : 'failed');
 
   /// Toggles 收藏 / 取消收藏.
   Future<Failure?> toggleFavorite() async {
@@ -357,7 +358,7 @@ class TopicActionsController extends Notifier<TopicActionsState> {
 
   ActionRejectedFailure _rejected(V2WriteResult result) =>
       ActionRejectedFailure(
-        result.errors.isEmpty ? '操作失败，请稍后重试。' : result.errors.first,
+        userValidationMessages(result.errors, fallback: '操作失败，请稍后重试。').first,
       );
 
   /// Fetches a freshly rendered topic page so the session holds a token issued

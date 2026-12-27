@@ -55,6 +55,20 @@ final class MV2NativeBridge {
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
+    case "feedbackDevice":
+      // Use the hardware model, never the user's editable device name.
+      #if targetEnvironment(simulator)
+      let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? UIDevice.current.model
+      #else
+      var info = utsname()
+      uname(&info)
+      let model = withUnsafeBytes(of: &info.machine) { bytes in
+        String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+      }
+      #endif
+      let device = UIDevice.current
+      result(["system": "\(device.systemName) \(device.systemVersion)", "model": model])
+
     case "proPurchaseProof":
       if #available(iOS 15.0, *) {
         Task { @MainActor in

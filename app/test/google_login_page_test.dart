@@ -148,7 +148,11 @@ void main() {
     auth = _Auth();
     SharedPreferences.setMockInitialValues({});
   });
-  Future<GoRouter> boot(WidgetTester tester, {bool direct = false}) async {
+  Future<GoRouter> boot(
+    WidgetTester tester, {
+    bool direct = false,
+    String signInHost = 'www.v2ex.com',
+  }) async {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -198,7 +202,7 @@ void main() {
       await tester.tap(find.text('Sign in with Google'));
     }
     await tester.pump(const Duration(milliseconds: 400));
-    platform.finish('https://www.v2ex.com/signin');
+    platform.finish('https://$signInHost/signin');
     await tester.pump();
     return router;
   }
@@ -218,6 +222,16 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Google can start at the official edge login page', (
+    tester,
+  ) async {
+    await boot(tester, signInHost: 'edge.v2ex.com');
+    platform.finish('https://www.v2ex.com/');
+    await tester.pumpAndSettle();
+    expect(auth.checks, 1);
+    expect(find.byType(LoginPage), findsNothing);
+    expect(find.byType(GoogleLoginPage), findsNothing);
+  });
   testWidgets('delayed cookie retries before completing login', (tester) async {
     bridge.missingReads = 1;
     final router = await boot(tester);

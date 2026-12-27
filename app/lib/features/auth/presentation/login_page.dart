@@ -111,7 +111,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         setState(() {
           _loadingForm = false;
           _formUnavailable = true;
-          _errors = <String>['V2EX 没有返回可用的登录表单（页面结构可能已变更），请稍后重试。'];
+          _errors = <String>['请稍后重试，或选择其他登录方式。'];
         });
         return;
       }
@@ -262,13 +262,21 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           _submitting = false;
           _twoFactorCode.clear();
         });
-        await _loadForm(keepErrors: result.errors);
+        await _loadForm(
+          keepErrors: userValidationMessages(
+            result.errors,
+            fallback: '验证已过期，请重新登录。',
+          ),
+        );
       } else {
         setState(() {
           _submitting = false;
           _challenge = result.challenge ?? _challenge;
           _twoFactorCode.clear();
-          _errors = result.errors.isEmpty ? <String>['验证码不正确。'] : result.errors;
+          _errors = userValidationMessages(
+            result.errors,
+            fallback: '验证未完成，请重试。',
+          );
         });
       }
       Mv2Analytics.logTwoFactorSubmit(result: 'failed');
@@ -310,13 +318,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     context.pop();
   }
 
-  /// A concrete failure outranks a generic hint: if V2EX actually told us
-  /// something (rate limit, network), that is what the user needs to see.
-  String get _formTitle {
-    if (_formFailure is RateLimitFailure) return '登录尝试过于频繁';
-    return _formTitleForFailure(_formFailure);
-  }
-
   @override
   Widget build(BuildContext context) {
     return Mv2PageScaffold(
@@ -330,19 +331,29 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_formUnavailable || _form == null) {
-      return Mv2StateView(
-        kind: Mv2StateKind.error,
-        title: _formTitle,
-        description: _errors.isEmpty ? '请检查网络后重试。' : _errors.first,
-        // A rate limit is not a transport hiccup: retrying immediately is what
-        // got us here, so offer the browser instead of a retry button.
-        actionLabel: _formFailure is RateLimitFailure ? '用浏览器打开' : '重试',
-        onAction: _formFailure is RateLimitFailure
-            ? () => launchUrl(
-                Uri.parse('https://www.v2ex.com/signin'),
-                mode: LaunchMode.externalApplication,
-              )
-            : _loadForm,
+      return ListView(
+        padding: const EdgeInsets.all(Mv2Spacing.pageNarrow),
+        children: [
+          Mv2StateView(
+            kind: Mv2StateKind.error,
+            title: _formTitleForFailure(_formFailure),
+            description: switch (_formFailure) {
+              RateLimitFailure() => '请稍后再试。',
+              NetworkFailure() => '请检查网络后重试。',
+              _ => _errors.isEmpty ? '请稍后重试。' : _errors.first,
+            },
+            // A rate limit is not a transport hiccup: retrying immediately is what
+            // got us here, so offer the browser instead of a retry button.
+            actionLabel: _formFailure is RateLimitFailure ? '用浏览器打开' : '重试',
+            onAction: _formFailure is RateLimitFailure
+                ? () => launchUrl(
+                    Uri.parse('https://www.v2ex.com/signin'),
+                    mode: LaunchMode.externalApplication,
+                  )
+                : _loadForm,
+          ),
+          _otherSignInMethods(context),
+        ],
       );
     }
 
@@ -355,13 +366,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         Mv2Spacing.x8,
       ),
       children: <Widget>[
-        Text(
-          '登录 V2EX',
-          style: context.text.topicTitleLarge.copyWith(
-            color: colors.textPrimary,
-          ),
-        ),
-        const SizedBox(height: Mv2Spacing.x2),
         Text(
           'MV2 不会保存你的密码，验证码由 V2EX 官方提供。',
           style: context.text.bodySmall.copyWith(color: colors.textSecondary),
@@ -583,6 +587,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   Widget _captchaBox(BuildContext context) {
     final colors = context.colors;
     final image = _captchaImage;
+    final retry = Text(
+      '验证码加载失败，点此重试',
+      style: context.text.metadata.copyWith(color: colors.textSecondary),
+    );
 
     return GestureDetector(
       onTap: _loadingCaptcha ? null : _refreshCaptcha,
@@ -606,12 +614,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                         ),
                       ),
                     )
-                  : Icon(
-                      Icons.refresh_rounded,
-                      size: 18,
-                      color: colors.textTertiary,
-                    ))
-            : Image.memory(image, fit: BoxFit.cover, gaplessPlayback: true),
+                  : retry)
+            : Image.memory(
+                image,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => retry,
+              ),
       ),
     );
   }
@@ -659,27 +668,19 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 /// or proxy problem look like a broken form.
 String _describe(Object error) {
   if (error is Failure) return error.message;
-  return '$error';
+  return '暂时无法登录，请稍后重试。';
 }
 
-/// Normalises the messages V2EX returned for a failed login submit.
-///
-/// The raw `CSRF 失效，请重新提交` names an internal token the user cannot see;
-/// it is surfaced as an actionable instruction instead of being swallowed. Any
-/// other message (captcha, credentials, anti-flood) is passed through verbatim.
-List<String> _describeLoginErrors(List<String> errors) {
-  if (errors.isEmpty) {
-    return const <String>['登录失败，请检查账号、密码与验证码。'];
-  }
-  return errors
-      .map((error) => error.contains('CSRF') ? '登录令牌已过期，请重试' : error)
-      .toList(growable: false);
-}
+List<String> _describeLoginErrors(List<String> errors) =>
+    userValidationMessages([
+      for (final error in errors)
+        error.toUpperCase().contains('CSRF') ? '登录已过期，请重试。' : error,
+    ], fallback: '登录失败，请检查账号、密码与验证码。');
 
 /// Names the real reason in the title; the generic wording made a rate limit
 /// look like a broken page.
 String _formTitleForFailure(Failure? failure) {
   if (failure is RateLimitFailure) return '登录尝试过于频繁';
   if (failure is NetworkFailure) return '网络连接失败';
-  return '无法加载登录表单';
+  return '暂时无法使用密码登录';
 }

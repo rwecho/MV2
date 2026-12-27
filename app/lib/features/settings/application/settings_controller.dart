@@ -159,7 +159,7 @@ class SettingsController extends Notifier<AppSettings> {
   /// Set as soon as the user changes anything. Hydration is async, so without
   /// this a change made in the first frames would be silently reverted when
   /// storage answers.
-  bool _dirty = false;
+  final _dirty = <String>{};
 
   @override
   AppSettings build() {
@@ -187,23 +187,39 @@ class SettingsController extends Notifier<AppSettings> {
       debugPrint('MV2: settings storage unavailable, using defaults: $error');
       return;
     }
-    // The user already changed something while storage was answering; their
-    // choice wins over whatever was on disk.
-    if (_dirty || !ref.mounted) return;
+    // An early edit only overrides its own setting. Restore unrelated keys.
+    if (!ref.mounted) return;
     state = AppSettings(
-      colorMode: _colorMode(prefs.getString(_kColorMode)),
-      fontSize: _fontSize(prefs.getString(_kFontSize)),
-      contentWidth: _contentWidth(prefs.getString(_kContentWidth)),
-      openLinkMode: _openLinkMode(prefs.getString(_kOpenLinkMode)),
-      autoCollapseReplies: prefs.getBool(_kAutoCollapse) ?? true,
-      hapticsEnabled: prefs.getBool(_kHaptics) ?? true,
-      pushEnabled: prefs.getBool(_kPush) ?? true,
-      replySort: _replySort(prefs.getString(_kReplySort)),
-      splitRatio:
-          (prefs.getDouble(_kSplitRatio) ?? defaultSplitRatio).clamp(
-        minSplitRatio,
-        maxSplitRatio,
-      ),
+      colorMode: _dirty.contains(_kColorMode)
+          ? state.colorMode
+          : _colorMode(prefs.getString(_kColorMode)),
+      fontSize: _dirty.contains(_kFontSize)
+          ? state.fontSize
+          : _fontSize(prefs.getString(_kFontSize)),
+      contentWidth: _dirty.contains(_kContentWidth)
+          ? state.contentWidth
+          : _contentWidth(prefs.getString(_kContentWidth)),
+      openLinkMode: _dirty.contains(_kOpenLinkMode)
+          ? state.openLinkMode
+          : _openLinkMode(prefs.getString(_kOpenLinkMode)),
+      autoCollapseReplies: _dirty.contains(_kAutoCollapse)
+          ? state.autoCollapseReplies
+          : prefs.getBool(_kAutoCollapse) ?? true,
+      hapticsEnabled: _dirty.contains(_kHaptics)
+          ? state.hapticsEnabled
+          : prefs.getBool(_kHaptics) ?? true,
+      pushEnabled: _dirty.contains(_kPush)
+          ? state.pushEnabled
+          : prefs.getBool(_kPush) ?? true,
+      replySort: _dirty.contains(_kReplySort)
+          ? state.replySort
+          : _replySort(prefs.getString(_kReplySort)),
+      splitRatio: _dirty.contains(_kSplitRatio)
+          ? state.splitRatio
+          : (prefs.getDouble(_kSplitRatio) ?? defaultSplitRatio).clamp(
+              minSplitRatio,
+              maxSplitRatio,
+            ),
     );
   }
 
@@ -214,61 +230,60 @@ class SettingsController extends Notifier<AppSettings> {
       Mv2Analytics.logSettingChange(key: key, value: '$value');
 
   Future<void> setColorMode(Mv2ColorMode mode) async {
-    _dirty = true;
+    _dirty.add(_kColorMode);
     state = state.copyWith(colorMode: mode);
     _track('color_mode', mode.name);
     await _save((p) => p.setString(_kColorMode, mode.name));
   }
 
   Future<void> setFontSize(Mv2FontSize size) async {
-    _dirty = true;
+    _dirty.add(_kFontSize);
     state = state.copyWith(fontSize: size);
     _track('font_size', size.name);
     await _save((p) => p.setString(_kFontSize, size.name));
   }
 
   Future<void> setContentWidth(Mv2ContentWidth width) async {
-    _dirty = true;
+    _dirty.add(_kContentWidth);
     state = state.copyWith(contentWidth: width);
     _track('content_width', width.name);
     await _save((p) => p.setString(_kContentWidth, width.name));
   }
 
   Future<void> setOpenLinkMode(Mv2LinkOpenMode mode) async {
-    _dirty = true;
+    _dirty.add(_kOpenLinkMode);
     state = state.copyWith(openLinkMode: mode);
     _track('link_open_mode', mode.name);
     await _save((p) => p.setString(_kOpenLinkMode, mode.name));
   }
 
   Future<void> setAutoCollapseReplies(bool value) async {
-    _dirty = true;
+    _dirty.add(_kAutoCollapse);
     state = state.copyWith(autoCollapseReplies: value);
     _track('auto_collapse', value);
     await _save((p) => p.setBool(_kAutoCollapse, value));
   }
 
   Future<void> setHapticsEnabled(bool value) async {
-    _dirty = true;
+    _dirty.add(_kHaptics);
     state = state.copyWith(hapticsEnabled: value);
     _track('haptics', value);
     await _save((p) => p.setBool(_kHaptics, value));
   }
 
   Future<void> setPushEnabled(bool value) async {
-    _dirty = true;
+    _dirty.add(_kPush);
     state = state.copyWith(pushEnabled: value);
     _track('push_enabled', value);
     await _save((p) => p.setBool(_kPush, value));
   }
 
   Future<void> setReplySort(Mv2ReplySort sort) async {
-    _dirty = true;
+    _dirty.add(_kReplySort);
     state = state.copyWith(replySort: sort);
     _track('reply_sort', sort.name);
     await _save((p) => p.setString(_kReplySort, sort.name));
   }
-
 
   /// Left-pane share of the two-pane layout; the 拖拽分隔条 drives this while
   /// the user drags, so it fires many times per gesture — the no-op guard
@@ -276,7 +291,7 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setSplitRatio(double ratio) async {
     final clamped = ratio.clamp(minSplitRatio, maxSplitRatio);
     if (clamped == state.splitRatio) return;
-    _dirty = true;
+    _dirty.add(_kSplitRatio);
     state = state.copyWith(splitRatio: clamped);
     await _save((p) => p.setDouble(_kSplitRatio, clamped));
   }

@@ -54,6 +54,20 @@ void main() {
     await settleRoute(tester);
 
     expect(find.byType(NodeTopicPage), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(NodeTopicPage),
+        matching: find.byType(TopicItem),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(NodeTopicPage),
+        matching: find.byType(Mv2NodeBadge),
+      ),
+      findsNothing,
+    );
     // The node page, not the topic the card itself points at.
     expect(find.byType(TopicDetailPage), findsNothing);
     // Slug in the path, display name in `?name=` (the fixture's first card is

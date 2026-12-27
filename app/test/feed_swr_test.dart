@@ -11,6 +11,7 @@ import 'package:mv2/features/feed/application/feed_providers.dart';
 import 'package:mv2/shared/models/models.dart';
 import 'package:mv2/shared/models/node_visuals.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'support/fixture_api.dart';
 
 V2Topic _topic(String title) => V2Topic(
@@ -38,8 +39,7 @@ class _SwrApi extends FixtureV2exApi {
   /// When non-null, every network feed call throws this instead.
   Object? feedError;
 
-  List<V2Topic> _networkTopics(String label) =>
-      <V2Topic>[_topic('网络 $label')];
+  List<V2Topic> _networkTopics(String label) => <V2Topic>[_topic('网络 $label')];
 
   @override
   Future<List<V2Topic>> feed(
@@ -82,9 +82,7 @@ class _SlowNetworkApi extends _SwrApi {
 
 ProviderContainer _container(_SwrApi api) {
   SharedPreferences.setMockInitialValues(<String, Object>{});
-  return ProviderContainer(
-    overrides: [v2exApiProvider.overrideWithValue(api)],
-  );
+  return ProviderContainer(overrides: [v2exApiProvider.overrideWithValue(api)]);
 }
 
 Future<void> _poll(
@@ -109,6 +107,20 @@ void main() {
   tearDown(() {
     Mv2Analytics.sink = null;
     analytics.clear();
+  });
+
+  test('failed manual refresh leaves the current feed in place', () async {
+    final api = _SwrApi();
+    final c = ProviderContainer.test(
+      overrides: [v2exApiProvider.overrideWithValue(api)],
+    );
+    final first = await c.read(feedProvider(HomeTab.tech).future);
+    api.feedError = const NetworkFailure();
+    await expectLater(
+      c.read(feedProvider(HomeTab.tech).notifier).refresh(),
+      throwsA(isA<NetworkFailure>()),
+    );
+    expect(c.read(feedProvider(HomeTab.tech)).value, same(first));
   });
 
   test('fresh cache renders first, then the network list swaps in', () async {
@@ -154,10 +166,7 @@ void main() {
 
     expect(topics.map((t) => t.title), <String>['网络 tech']);
     expect(api.networkFeeds[HomeTab.tech], isNotNull);
-    expect(
-      analytics.map((e) => e.$1),
-      isNot(contains(Mv2Events.feedCacheHit)),
-    );
+    expect(analytics.map((e) => e.$1), isNot(contains(Mv2Events.feedCacheHit)));
   });
 
   test('with no cache the feed loads straight from the network', () async {
@@ -225,7 +234,7 @@ void main() {
     final container = _container(api);
     addTearDown(container.dispose);
 
-        await container.read(feedProvider(HomeTab.tech).future);
+    await container.read(feedProvider(HomeTab.tech).future);
     // The prefetch is queued) once the tab's own feed is ready; the neighbor
     // (creative, next in PageView order) must arrive as a background read.
     await _poll(() => api.networkFeeds[HomeTab.creative] != null);

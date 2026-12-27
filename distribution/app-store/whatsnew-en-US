@@ -1,4 +1,4 @@
-• Tapping a notification now jumps straight to the quoted comment
-• VXNA articles now open in the in-app reader, honoring the link-opening setting
-• Fixed the back button rendering on Android
-• Unified the in-app browser header; reader/original choice is now remembered
+• Add favorite nodes to Home, reorder tabs, and choose a starting tab.
+• Resume reading a discussion and tap a username to see public topics and replies.
+• Fixed a sign-in page loading issue and improved reply drafts and image upload messages.
+• Simplified the node, profile, and settings pages. You can now attach a screenshot to feedback.

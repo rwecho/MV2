@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mv2/core/network/mv2_http_client.dart';
+import 'package:mv2/core/errors/failures.dart';
 import 'package:mv2/features/auth/application/auth_controller.dart';
 import 'package:mv2/features/my/application/my_providers.dart';
 import 'package:mv2/features/my/data/my_api.dart';
@@ -60,6 +61,47 @@ class _FakeHttpClient extends Mv2HttpClient {
 }
 
 void main() {
+  test('public member activity uses the requested member and detects missing markup', () async {
+    const header =
+        '<div id="Main"><div class="header"><a href="/member/rwecho">rwecho</a></div>';
+    final client = _FakeHttpClient({
+      '/member/rwecho/topics': fixture('my_member_topics_real.html')
+          .replaceFirst('<div id="Main">', header),
+      '/member/rwecho/replies': fixture('my_replies_real.html')
+          .replaceFirst('<div id="Main">', header),
+      '/member/rwecho/topics?p=2': '$header</div>',
+      '/member/rwecho/replies?p=2': '<html>not a profile</html>',
+      '/member/different/topics': '$header</div>',
+    });
+    final api = MyApi(client, username: 'other');
+    expect(
+      (await api.memberActivity(
+        'rwecho',
+        replies: false,
+        page: 1,
+      )).topics.first.id,
+      1235393,
+    );
+    expect(
+      (await api.memberActivity(
+        'rwecho',
+        replies: true,
+        page: 1,
+      )).topics.first.excerpt,
+      contains('非常感谢'),
+    );
+    for (final replies in [false, true]) {
+      await expectLater(
+        api.memberActivity('rwecho', replies: replies, page: 2),
+        throwsA(isA<ParseFailure>()),
+      );
+    }
+    await expectLater(
+      api.memberActivity('different', replies: false, page: 1),
+      throwsA(isA<ParseFailure>()),
+    );
+  });
+
   group('MyApi — real signed-in markup', () {
     test('收藏 (/my/topics) parses the favourite-topic list + pager', () async {
       final client = _FakeHttpClient(<String, String>{

@@ -70,17 +70,13 @@ class _RequestPacer {
   }) {
     final completer = Completer<T>();
     _queue.add(
-      _PaceJob(
-        priority,
-        () async {
-          try {
-            completer.complete(await action());
-          } catch (error, stack) {
-            completer.completeError(error, stack);
-          }
-        },
-        key: key,
-      ),
+      _PaceJob(priority, () async {
+        try {
+          completer.complete(await action());
+        } catch (error, stack) {
+          completer.completeError(error, stack);
+        }
+      }, key: key),
     );
     _pump();
     return completer.future;
@@ -384,11 +380,7 @@ class Mv2HttpClient {
         if (status >= 400 && !toleratesHttpErrors) {
           throw _mapStatus(status, headers: headers, body: body);
         }
-        return HttpResult(
-          statusCode: status,
-          body: body,
-          headers: headers,
-        );
+        return HttpResult(statusCode: status, body: body, headers: headers);
       } catch (error, stack) {
         throw mapError(error, stack, path: path);
       }
@@ -471,11 +463,7 @@ class Mv2HttpClient {
     if (V2exLiterals.isRateLimited(body)) {
       throw const RateLimitFailure();
     }
-    return HttpResult(
-      statusCode: status,
-      body: body,
-      headers: headers,
-    );
+    return HttpResult(statusCode: status, body: body, headers: headers);
   }
 
   dynamic decodeJson(HttpResult result, {String path = '?'}) {
@@ -544,7 +532,7 @@ class Mv2HttpClient {
       404 => const NotFoundFailure(),
       429 => const RateLimitFailure(),
       >= 500 => const ServerFailure(),
-      _ => UnknownFailure(message: '请求失败（HTTP $status）。'),
+      _ => UnknownFailure(message: '请求未完成，请稍后重试。'),
     };
   }
 
@@ -570,7 +558,8 @@ class Mv2HttpClient {
     Mv2Telemetry.recordNonFatal(
       failure,
       stack,
-      reason: 'GET/POST $path'
+      reason:
+          'GET/POST $path'
           '${status != null ? ' [HTTP $status]' : ''}'
           ' ${failure.message}',
     );

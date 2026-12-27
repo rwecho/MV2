@@ -103,6 +103,18 @@ void main() {
     return api;
   }
 
+  testWidgets(
+    'form errors leave Google available without rendering exceptions',
+    (tester) async {
+      await pumpLogin(tester, _FailedLoginApi());
+      expect(find.text('暂时无法使用密码登录'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+      expect(find.text('Sign in with Google'), findsOneWidget);
+      expect(find.textContaining('Exception'), findsNothing);
+      expect(find.textContaining('页面结构'), findsNothing);
+    },
+  );
+
   testWidgets('the form keeps a Material ancestor on the iOS 26+ path', (
     tester,
   ) async {
@@ -182,7 +194,7 @@ void main() {
 
     // The V2EX reason stays visible, with the opaque CSRF text translated.
     expect(find.text('输入的验证码不正确'), findsOneWidget);
-    expect(find.text('登录令牌已过期，请重试'), findsOneWidget);
+    expect(find.text('登录已过期，请重试。'), findsOneWidget);
 
     // The refresh cleared the captcha input, so the user re-enters it.
     final fields = find.byType(TextField);
@@ -194,7 +206,7 @@ void main() {
     // This is the regression itself: the second POST must carry `once-2`.
     expect(api.submittedOnce, <String>['once-1', 'once-2']);
     expect(find.text('CSRF 失效，请重新提交'), findsNothing);
-    expect(find.text('登录令牌已过期，请重试'), findsNothing);
+    expect(find.text('登录已过期，请重试。'), findsNothing);
     expect(find.text('输入的验证码不正确'), findsOneWidget);
   });
 
@@ -242,10 +254,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // V2EX answers `302 -> /signin/cooldown`; the page must say so instead of
-    // showing a generic 无法加载登录表单.
+    // showing a generic 暂时无法使用密码登录.
     expect(find.text('登录尝试过于频繁'), findsOneWidget);
-    expect(find.text('无法加载登录表单'), findsNothing);
+    expect(find.text('暂时无法使用密码登录'), findsNothing);
     expect(find.text('用浏览器打开'), findsOneWidget);
+    expect(find.text('Sign in with Google'), findsOneWidget);
   });
 }
 
@@ -283,6 +296,11 @@ class _CooldownLoginApi extends FixtureV2exApi {
   @override
   Future<V2LoginForm?> loginForm() async =>
       throw const RateLimitFailure(message: '登录尝试过于频繁，请稍后再试。');
+}
+
+class _FailedLoginApi extends _RotatingLoginApi {
+  @override
+  Future<V2LoginForm?> loginForm() async => throw Exception('internal failure');
 }
 
 class _TwoFactorApi extends _RotatingLoginApi {

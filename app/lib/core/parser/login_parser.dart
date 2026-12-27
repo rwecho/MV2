@@ -1,4 +1,5 @@
 import '../../shared/models/login_form.dart';
+import '../network/v2ex_endpoints.dart';
 import 'html_dom.dart';
 
 /// Scrapes `/signin` so a native form can be submitted.
@@ -20,7 +21,7 @@ import 'html_dom.dart';
 /// The credential inputs carry **randomised hex names**, so they are located by
 /// position + type (first text input = username, the last text input = captcha).
 abstract final class LoginFormParser {
-  static V2LoginForm? parse(String html) {
+  static V2LoginForm? parse(String html, {bool onEdge = false}) {
     final document = parseHtmlDocument(html);
     final form =
         document.querySelector('form[action="/signin"]') ??
@@ -43,15 +44,27 @@ abstract final class LoginFormParser {
         form.querySelector('img#captcha-image') ??
         form.querySelector('img[alt="CAPTCHA"]');
 
+    final origin = Uri.parse(
+      onEdge ? V2exEndpoints.edgeOrigin : V2exEndpoints.baseUrl,
+    );
+    final captcha = origin.resolve(
+      captchaImage?.attributes['src'] ?? '/_captcha',
+    );
+    if (captcha.scheme != origin.scheme ||
+        captcha.host != origin.host ||
+        captcha.port != origin.port ||
+        captcha.userInfo.isNotEmpty) {
+      return null;
+    }
+
     return V2LoginForm(
+      onEdge: onEdge,
       usernameFieldName: textInputs.first.attributes['name']!,
       passwordFieldName: passwordInput.attributes['name']!,
       captchaFieldName: textInputs.last.attributes['name']!,
       once: once,
       next: form.attrOf('input[name="next"]', 'value') ?? '/',
-      captchaPath:
-          absoluteV2exUrl(captchaImage?.attributes['src']) ??
-          'https://www.v2ex.com/_captcha',
+      captchaPath: captcha.toString(),
     );
   }
 
@@ -75,7 +88,7 @@ abstract final class LoginFormParser {
             input.attributes['name']!: input.attributes['value'] ?? '',
       };
       return V2TwoFactorForm(
-        path: target.replace(fragment: '').toString(),
+        path: target.removeFragment().toString(),
         codeFieldName: candidates.single.attributes['name']!,
         fields: Map.unmodifiable(fields),
       );

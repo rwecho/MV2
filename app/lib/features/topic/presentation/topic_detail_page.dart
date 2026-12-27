@@ -41,6 +41,7 @@ import '../../blocked/application/blocked_content.dart';
 import '../../blocked/application/blocked_users_controller.dart';
 import '../../composer/presentation/composer_sheets.dart';
 import '../../nodes/application/open_node.dart';
+import '../../library/application/reading_progress.dart';
 import '../../reader/application/open_external_url.dart';
 import '../../settings/application/settings_controller.dart';
 import '../application/reply_threading.dart';
@@ -331,9 +332,8 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage> {
   }
 
   /// The page's toolbar, published to the fixed chrome: the back affordance,
-  /// the title, and the topic's own actions (收藏 / 感谢 / ⋯). The ellipsis is
-  /// reserved for overflow, whose sheet holds 分享 / 忽略 / 举报 — one entry
-  /// point for everything secondary, in one place.
+  /// the title and the overflow menu. Only the Duo rail has room for
+  /// standalone 收藏 / 感谢 controls.
   AdaptiveAppBar _topicAppBar(
     BuildContext context,
     WidgetRef ref,
@@ -393,31 +393,34 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage> {
               // Material already constrains titles between leading/actions.
               // Only UIKit's full-width overlay needs its own button clearance.
               padding: EdgeInsets.symmetric(
-                horizontal: PlatformInfo.isIOS && !inDuoBar ? 96 : 0,
+                horizontal: PlatformInfo.isIOS && !inDuoBar ? 64 : 0,
               ),
               child: Text(
                 loaded?.topic.title ?? widget.initialTitle ?? '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.start,
+                textAlign: TextAlign.center,
                 style: context.text.itemTitle.copyWith(
                   color: colors.textPrimary,
+                  decoration: TextDecoration.none,
                 ),
               ),
             ),
       actions: <AdaptiveAppBarAction>[
-        AdaptiveAppBarAction(
-          iosSymbol: favorited ? 'star.fill' : 'star',
-          icon: favorited ? Icons.star_rounded : Icons.star_border_rounded,
-          iconWidget: Icon(
-            favorited ? Icons.star_rounded : Icons.star_border_rounded,
-            color: favorited ? colors.accent : null,
+        if (inDuoBar)
+          AdaptiveAppBarAction(
+            iosSymbol: favorited ? 'star.fill' : 'star',
+            icon: favorited ? Icons.star_rounded : Icons.star_border_rounded,
+            iconWidget: Icon(
+              favorited ? Icons.star_rounded : Icons.star_border_rounded,
+              color: favorited ? colors.accent : null,
+            ),
+            label: '收藏',
+            onPressed: loaded == null
+                ? () {}
+                : () =>
+                      mv2TopicFavoriteFromChrome(context, ref, widget.topicId),
           ),
-          label: '收藏',
-          onPressed: loaded == null
-              ? () {}
-              : () => mv2TopicFavoriteFromChrome(context, ref, widget.topicId),
-        ),
         if (inDuoBar)
           AdaptiveAppBarAction(
             iosSymbol: thanked ? 'heart.fill' : 'heart',
@@ -438,8 +441,12 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage> {
           icon: Icons.more_horiz_rounded,
           iconWidget: const Icon(Icons.more_horiz_rounded),
           label: '更多',
-          onPressed: () =>
-              mv2ShowTopicOverflowSheet(context, ref, widget.topicId),
+          onPressed: () => mv2ShowTopicOverflowSheet(
+            context,
+            ref,
+            widget.topicId,
+            includeFavorite: !inDuoBar,
+          ),
         ),
       ],
     );
@@ -544,6 +551,7 @@ class _TopicDetailPageState extends ConsumerState<TopicDetailPage> {
                     onAction: () => ref.invalidate(topicDetailProvider(args)),
                   ),
             data: (data) => _TopicDetailBody(
+              key: ValueKey(widget.topicId),
               topicId: widget.topicId,
               detail: data,
               initialFloor: widget.initialFloor,
@@ -623,12 +631,12 @@ void mv2RunTopicWrite(
 void mv2ShowTopicOverflowSheet(
   BuildContext context,
   WidgetRef ref,
-  int topicId,
-) {
+  int topicId, {
+  required bool includeFavorite,
+}) {
   final detail = ref.read(topicDetailProvider(TopicDetailArgs(topicId))).value;
-  final ignored = ref
-      .read(topicActionsProvider(topicId))
-      .ignoredOf(detail?.ignored ?? false);
+  final actions = ref.read(topicActionsProvider(topicId));
+  final ignored = actions.ignoredOf(detail?.ignored ?? false);
   final signedIn = detail?.canReply ?? false;
 
   showModalBottomSheet<void>(
@@ -637,6 +645,13 @@ void mv2ShowTopicOverflowSheet(
     shape: const RoundedRectangleBorder(borderRadius: Mv2Radius.allXl),
     builder: (BuildContext sheetContext) => _TopicOverflowSheet(
       ignored: ignored,
+      favorited: actions.favoritedOf(detail?.favorited ?? false),
+      onFavorite: !includeFavorite || detail == null
+          ? null
+          : () {
+              Navigator.of(sheetContext).pop();
+              mv2TopicFavoriteFromChrome(context, ref, topicId);
+            },
       onShare: () {
         Navigator.of(sheetContext).pop();
         final topic = detail?.topic;
@@ -680,12 +695,16 @@ void mv2ShowTopicOverflowSheet(
 class _TopicOverflowSheet extends StatelessWidget {
   const _TopicOverflowSheet({
     required this.ignored,
+    required this.favorited,
+    required this.onFavorite,
     required this.onShare,
     required this.onIgnore,
     required this.onReport,
   });
 
   final bool ignored;
+  final bool favorited;
+  final VoidCallback? onFavorite;
   final VoidCallback onShare;
   final VoidCallback onIgnore;
   final VoidCallback onReport;
@@ -714,6 +733,12 @@ class _TopicOverflowSheet extends StatelessWidget {
               ),
             ),
           ),
+          if (onFavorite != null)
+            _SheetOption(
+              icon: favorited ? Icons.star_rounded : Icons.star_border_rounded,
+              label: favorited ? '取消收藏' : '收藏',
+              onTap: onFavorite!,
+            ),
           _SheetOption(
             icon: Icons.ios_share_rounded,
             label: '分享',
@@ -846,6 +871,7 @@ class _ReplyActionsSheet extends StatelessWidget {
 /// [ConsumerWidget].
 class _TopicDetailBody extends ConsumerStatefulWidget {
   const _TopicDetailBody({
+    super.key,
     required this.topicId,
     required this.detail,
     this.initialFloor,
@@ -896,20 +922,73 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    final floor = widget.initialFloor;
-    if (floor != null) {
-      // After the first layout so `_replyIndexByFloor` is populated.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_jumpToFloor(floor, ensureLoaded: true));
-      });
+    _onOpen();
+  }
+
+  int _jumpSerial = 0;
+  int _generation = 0;
+
+  void _onOpen() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _mark();
+      final floor = widget.initialFloor;
+      if (floor != null && floor > 0) {
+        unawaited(_jumpToFloor(floor, ensureLoaded: true));
+      }
+    });
+  }
+
+  void _mark([int? floor]) {
+    unawaited(
+      ref
+          .read(readingProgressProvider.notifier)
+          .record(widget.topicId, widget.detail.topic.replyCount, floor: floor),
+    );
+  }
+
+  // Use only visible rows, not the ListView's prebuilt cache or the largest
+  // floor in a reordered thread. Prefer the top fully readable line.
+  void _rememberVisible() {
+    if (!mounted ||
+        !_scrollController.hasClients ||
+        _scrollController.offset <= 0) {
+      return;
     }
+    final pos = _scrollController.position;
+    double best = double.infinity;
+    int? target;
+    for (final entry in _replyKeys.entries) {
+      final box = entry.value.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      final y =
+          RenderAbstractViewport.of(box).getOffsetToReveal(box, 0).offset -
+          pos.pixels;
+      if (y >= pos.viewportDimension - FloatingReplyBar.height ||
+          y + box.size.height <= 0) {
+        continue;
+      }
+      final distance = y.abs();
+      if (distance < best) {
+        target = entry.key;
+        best = distance;
+      }
+    }
+    if (target != null && target > 0) _mark(target);
   }
 
   @override
   void didUpdateWidget(covariant _TopicDetailBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Pull-to-refresh replaces the first page; drop the accumulated pages.
+    if (oldWidget.initialFloor != widget.initialFloor) _onOpen();
     if (oldWidget.detail != widget.detail) {
+      _generation++;
+      _jumpSerial++;
+      _replyKeys.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _mark();
+      });
       _extraReplies.clear();
       _page = widget.detail.pagination.current;
       _reachedEnd = false;
@@ -949,6 +1028,7 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
 
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore) return;
+    final generation = _generation;
     setState(() {
       _loadingMore = true;
       _moreError = null;
@@ -957,6 +1037,7 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
       final next = await ref
           .read(v2exApiProvider)
           .topicDetail(widget.topicId, page: _page + 1);
+      if (!mounted || generation != _generation) return;
       // Rendering page N+1 rotates the session `once`; keep the newest one so
       // an action right after scrolling is not rejected.
       ref.read(sessionOnceProvider.notifier).update(next.once);
@@ -980,7 +1061,7 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
         _loadingMore = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || generation != _generation) return;
       setState(() {
         _moreError = error;
         _loadingMore = false;
@@ -1003,25 +1084,55 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
   /// no element for an off-screen row. Deep links (`ensureLoaded`) may point at
   /// a later page, so they page forward until the floor is known.
   Future<void> _jumpToFloor(int floor, {bool ensureLoaded = false}) async {
+    final serial = ++_jumpSerial;
     if (ensureLoaded) {
       for (
         var guard = 0;
         guard < 20 && _replyIndexByFloor[floor] == null;
         guard++
       ) {
-        if (!_hasMore || _loadingMore) break;
+        if (!_hasMore ||
+            _loadingMore ||
+            _moreError != null ||
+            _replies.any((r) => r.floor >= floor)) {
+          break;
+        }
         await _loadMore();
-        if (!mounted) return;
+        if (!mounted || serial != _jumpSerial) return;
         await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || serial != _jumpSerial) return;
       }
     }
-    if (_replyIndexByFloor[floor] == null) return;
+    if (_replyIndexByFloor[floor] == null) {
+      if (ensureLoaded) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              _moreError == null ? '未找到可见的 #$floor，已打开主题' : '加载回复失败，请重试',
+            ),
+            action: _moreError == null
+                ? null
+                : SnackBarAction(
+                    label: '重试',
+                    onPressed: () {
+                      if (!mounted) return;
+                      _moreError = null;
+                      _jumpToFloor(floor, ensureLoaded: true);
+                    },
+                  ),
+          ),
+        );
+      }
+      return;
+    }
     final key = _replyKeys[floor];
     if (key == null) return;
 
     await _revealReply(_replyIndexByFloor[floor]!, key);
     if (!mounted) return;
 
+    if (serial != _jumpSerial) return;
+    _mark(floor);
     _highlightTimer?.cancel();
     setState(() => _highlightedFloor = floor);
     _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
@@ -1475,20 +1586,27 @@ class _TopicDetailBodyState extends ConsumerState<_TopicDetailBody> {
       rows.add(_BodyRow(() => widget));
     }
 
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      color: colors.accent,
-      child: ListView.builder(
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(
-          Mv2Spacing.pageNarrow,
-          Mv2Spacing.x3,
-          Mv2Spacing.pageNarrow,
-          Mv2PageScaffold.bottomContentInset(context) + FloatingReplyBar.height,
+    return NotificationListener<ScrollEndNotification>(
+      onNotification: (n) {
+        if (n.depth == 0 && n.metrics.axis == Axis.vertical) _rememberVisible();
+        return false;
+      },
+      child: RefreshIndicator(
+        onRefresh: _refresh,
+        color: colors.accent,
+        child: ListView.builder(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            Mv2Spacing.pageNarrow,
+            Mv2Spacing.x3,
+            Mv2Spacing.pageNarrow,
+            Mv2PageScaffold.bottomContentInset(context) +
+                FloatingReplyBar.height,
+          ),
+          itemCount: rows.length,
+          itemBuilder: (context, index) => rows[index].build(),
         ),
-        itemCount: rows.length,
-        itemBuilder: (context, index) => rows[index].build(),
       ),
     );
   }

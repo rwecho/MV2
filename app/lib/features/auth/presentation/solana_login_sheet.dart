@@ -74,9 +74,7 @@ class _SolanaLoginSheetState extends ConsumerState<SolanaLoginSheet> {
 
     final SolanaKeypair keypair;
     try {
-      keypair = await SolanaKeypair.parse(
-        _rememberedSecret ?? _secret.text,
-      );
+      keypair = await SolanaKeypair.parse(_rememberedSecret ?? _secret.text);
     } on FormatException {
       if (!mounted) return;
       setState(() {
@@ -144,7 +142,7 @@ class _SolanaLoginSheetState extends ConsumerState<SolanaLoginSheet> {
       if (!mounted) return;
       setState(() {
         _stage = _SolanaStage.input;
-        _error = error is Failure ? error.message : '登录失败：$error';
+        _error = error is Failure ? error.message : '暂时无法完成登录，请重试。';
       });
       Mv2Analytics.logLoginSolanaSubmit(result: 'failed');
     }
@@ -261,21 +259,21 @@ class _SolanaLoginSheetState extends ConsumerState<SolanaLoginSheet> {
           ),
         ),
         const SizedBox(height: Mv2Spacing.x4),
-        _primaryButton(
-          context,
-          label: '签名并登录',
-          onTap: _submit,
-        ),
+        _primaryButton(context, label: '签名并登录', onTap: _submit),
         const SizedBox(height: Mv2Spacing.x3),
         Row(
           children: <Widget>[
             Expanded(
-              child: _secondaryButton(context, label: '换一个钱包', onTap: () {
-                setState(() {
-                  _rememberedSecret = null;
-                  _stage = _SolanaStage.input;
-                });
-              }),
+              child: _secondaryButton(
+                context,
+                label: '换一个钱包',
+                onTap: () {
+                  setState(() {
+                    _rememberedSecret = null;
+                    _stage = _SolanaStage.input;
+                  });
+                },
+              ),
             ),
             const SizedBox(width: Mv2Spacing.x3),
             Expanded(
@@ -313,8 +311,7 @@ class _SolanaLoginSheetState extends ConsumerState<SolanaLoginSheet> {
                     : Icons.visibility_off_outlined,
                 size: 20,
               ),
-              onPressed: () =>
-                  setState(() => _obscureSecret = !_obscureSecret),
+              onPressed: () => setState(() => _obscureSecret = !_obscureSecret),
             ),
           ),
           style: context.text.body.copyWith(color: colors.textPrimary),

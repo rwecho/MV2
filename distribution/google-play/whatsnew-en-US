@@ -1,4 +1,4 @@
-• Added nested threaded replies for clearer discussions
-• Fixed unexpected logouts caused by transient network or Cloudflare errors
-• Fixed push notification registration and cold-start deep linking
-• Fixed crashes when leaving search, opening malformed links, or deep-linking to topics
+• Add favorite nodes to Home, reorder tabs, and choose a starting tab.
+• Resume reading a discussion and tap a username to see public topics and replies.
+• Fixed a sign-in page loading issue and improved reply drafts and image upload messages.
+• Simplified the node, profile, and settings pages. You can now attach a screenshot to feedback.

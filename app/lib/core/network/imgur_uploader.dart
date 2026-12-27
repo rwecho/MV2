@@ -66,7 +66,9 @@ class ImgurUploader {
           'type': 'file',
         }),
         options: Options(
-          headers: <String, String>{'Authorization': 'Client-ID ${_clientId()}'},
+          headers: <String, String>{
+            'Authorization': 'Client-ID ${_clientId()}',
+          },
         ),
       );
 
@@ -76,14 +78,12 @@ class ImgurUploader {
         final link = (data?['data'] as Map?)?['link']?.toString();
         if (link != null && link.isNotEmpty) return link;
       }
-      throw ServerFailure(
-        message: _errorMessage(data) ?? '图片上传失败，请稍后重试。',
-      );
+      throw ServerFailure(message: _errorMessage(response.statusCode, data));
     } on DioException catch (error, stackTrace) {
-      if (error.response?.data is Map) {
-        final message = _errorMessage(error.response!.data as Map);
+      final response = error.response;
+      if (response != null) {
         throw ServerFailure(
-          message: message ?? '图片上传失败，请稍后重试。',
+          message: _errorMessage(response.statusCode, response.data),
           cause: error,
           stackTrace: stackTrace,
         );
@@ -92,14 +92,16 @@ class ImgurUploader {
     }
   }
 
-  /// Imgur nests the reason in `data.error` (string or `{message}`).
-  static String? _errorMessage(Map? body) {
-    if (body == null) return null;
-    final data = body['data'];
-    final raw = data is Map ? (data['error'] ?? data['message']) : data;
-    final value = (raw ?? body['error'] ?? body['message'])?.toString().trim();
-    if (value == null || value.isEmpty) return null;
-    return '图片上传失败：$value';
+  static String _errorMessage(int? status, Object? body) {
+    final data = body is Map ? body['data'] : null;
+    final reason =
+        (data is Map ? data['error'] : data)?.toString().toLowerCase() ?? '';
+    if (status == 429 || reason.contains('rate limit')) {
+      return '图片上传过于频繁，请稍后重试。';
+    }
+    if (status == 413 || reason.contains('too large')) return '图片过大，请压缩后重试。';
+    if (status == 415) return '不支持这种图片格式，请换一张图片。';
+    return '图片上传失败，请稍后重试。';
   }
 }
 

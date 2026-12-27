@@ -11,25 +11,27 @@ name: Profile settings, paywall, and about navigation
 
 - tapOn: "我的"
 - extendedWaitUntil:
-    visible: "MV2 Pro 永久版"
+    visible: "我的主题"
     timeout: 10000
 
 # Open Paywall and verify it renders cleanly, then go back.
+- scrollUntilVisible:
+    element: "MV2 Pro 永久版"
+    direction: DOWN
 - tapOn: "MV2 Pro 永久版"
 - waitForAnimationToEnd
 - takeScreenshot: 06_paywall
 - runFlow: ../subflows/go_back.yaml
 
-# Open Appearance settings and verify theme controls render.
+# Settings now has a single entry in the profile header.
 - extendedWaitUntil:
-    visible: "外观"
+    visible: "设置"
     timeout: 10000
-- tapOn: "外观"
+- tapOn: "设置"
 - extendedWaitUntil:
     visible: "主题"
     timeout: 10000
 - takeScreenshot: 07_appearance
-- runFlow: ../subflows/go_back.yaml
 
 # Open About page and verify app metadata renders.
 - scrollUntilVisible:
@@ -37,8 +39,12 @@ name: Profile settings, paywall, and about navigation
     direction: DOWN
 - tapOn: "关于 MV2"
 - extendedWaitUntil:
-    visible: "V2EX · sov2ex"
+    visible: "本版更新"
     timeout: 10000
 - takeScreenshot: 08_about
+- runFlow: ../subflows/go_back.yaml
+- extendedWaitUntil:
+    visible: "帮助与反馈"
+    timeout: 10000
 - runFlow: ../subflows/go_back.yaml
 - assertVisible: "我的"

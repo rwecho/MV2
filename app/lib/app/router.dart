@@ -24,6 +24,9 @@ import '../features/pro/presentation/honor_wall_page.dart';
 import '../features/pro/presentation/paywall_page.dart';
 import '../features/pro/presentation/redeem_code_page.dart';
 import '../features/settings/presentation/about_page.dart';
+import '../features/settings/presentation/feedback_page.dart';
+import '../features/feed/presentation/feed_layout_page.dart';
+import '../features/feed/presentation/topic_stream.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/shell/presentation/app_shell.dart';
 import '../features/topic/presentation/topic_detail_page.dart';
@@ -225,6 +228,21 @@ final routerProvider = Provider<GoRouter>((ref) {
             displayName: state.uri.queryParameters['name'],
           ),
         ),
+      ),
+      GoRoute(
+        path: '/recent',
+        pageBuilder: (context, state) =>
+            _sheet(context, state, const RecentTopicsPage()),
+      ),
+      GoRoute(
+        path: '/feed-layout',
+        pageBuilder: (context, state) =>
+            _sheet(context, state, const FeedLayoutPage()),
+      ),
+      GoRoute(
+        path: '/feedback',
+        pageBuilder: (context, state) =>
+            _sheet(context, state, const FeedbackPage()),
       ),
       GoRoute(
         path: '/settings',

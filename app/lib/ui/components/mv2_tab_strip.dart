@@ -54,7 +54,8 @@ class _Mv2TabStripState extends State<Mv2TabStrip> {
     if (oldWidget.labels.length != widget.labels.length) {
       _keys = _buildKeys();
     }
-    if (oldWidget.selectedIndex != widget.selectedIndex) {
+    if (oldWidget.selectedIndex != widget.selectedIndex ||
+        oldWidget.labels.length != widget.labels.length) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _revealSelected());
     }
   }
@@ -87,18 +88,24 @@ class _Mv2TabStripState extends State<Mv2TabStrip> {
       height: Mv2TabStrip.height,
       child: Stack(
         children: <Widget>[
-          ListView.builder(
+          // The selected category may be outside the initial viewport.
+          // Build the strip eagerly so ensureVisible has an anchor at launch.
+          SingleChildScrollView(
             controller: _controller,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(
               horizontal: Mv2Spacing.pageNarrow,
             ),
-            itemCount: widget.labels.length,
-            itemBuilder: (context, index) => _Tab(
-              key: _keys[index],
-              label: widget.labels[index],
-              selected: index == widget.selectedIndex,
-              onTap: () => widget.onChanged(index),
+            child: Row(
+              children: [
+                for (var index = 0; index < widget.labels.length; index++)
+                  _Tab(
+                    key: _keys[index],
+                    label: widget.labels[index],
+                    selected: index == widget.selectedIndex,
+                    onTap: () => widget.onChanged(index),
+                  ),
+              ],
             ),
           ),
           // Hairline the underlines sit on, matching the tab-row baseline.

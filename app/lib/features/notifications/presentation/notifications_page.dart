@@ -51,12 +51,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     return Mv2PageScaffold(
       header: Mv2PageHeader(
         title: '通知',
-        subtitle: '与优秀的开发者社区',
         actions: <Widget>[
-          Mv2HeaderAction(
-            label: '账号',
-            child: const Mv2AccountAvatar(),
-          ),
+          Mv2HeaderAction(label: '账号', child: const Mv2AccountAvatar()),
         ],
       ),
       // The segmented tabs scroll with the content, exactly like the 我的
@@ -108,7 +104,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       return Mv2StateView(
         kind: Mv2StateKind.empty,
         title: '登录后查看通知',
-        description: '登录 V2EX 账号后，回复、@ 提及与点赞都会出现在这里。',
+        description: '在这里查看回复、@ 提及和感谢。',
         actionLabel: '去登录',
         onAction: () => context.push('/login'),
       );
@@ -151,7 +147,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           Mv2StateView(
             kind: Mv2StateKind.empty,
             title: _tabIndex == 1 ? '暂无回复通知' : '暂无 @我 通知',
-            description: state.hasMore ? '已加载的通知中没有此类型，可以继续查看更早通知。' : null,
+            description: state.hasMore ? '可以继续查看更早的通知。' : null,
           ),
         if (state.hasMore && !state.isLoadingMore)
           TextButton(

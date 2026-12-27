@@ -14,8 +14,8 @@ import '../../../design_system/tokens/mv2_spacing.dart';
 import '../../../ui/components/mv2_page_header.dart';
 import '../../../ui/components/mv2_page_scaffold.dart';
 import '../../../ui/components/mv2_settings_row.dart';
+import '../../../ui/components/mv2_selection_sheet.dart';
 import '../application/settings_controller.dart';
-import '../application/settings_providers.dart';
 
 /// `设置` — `designs/08-settings.png`.
 ///
@@ -51,7 +51,7 @@ class SettingsPage extends ConsumerWidget {
                   label: '主题',
                   icon: Icons.wb_sunny_outlined,
                   value: settings.colorMode.label,
-                  onTap: () => _showSelectionSheet<Mv2ColorMode>(
+                  onTap: () => showMv2SelectionSheet<Mv2ColorMode>(
                     context: context,
                     title: '主题',
                     options: Mv2ColorMode.values,
@@ -64,7 +64,7 @@ class SettingsPage extends ConsumerWidget {
                   label: '字体大小',
                   leadingText: 'AA',
                   value: settings.fontSize.label,
-                  onTap: () => _showSelectionSheet<Mv2FontSize>(
+                  onTap: () => showMv2SelectionSheet<Mv2FontSize>(
                     context: context,
                     title: '字体大小',
                     options: Mv2FontSize.values,
@@ -77,7 +77,7 @@ class SettingsPage extends ConsumerWidget {
                   label: '内容宽度',
                   icon: Icons.crop_landscape_rounded,
                   value: settings.contentWidth.label,
-                  onTap: () => _showSelectionSheet<Mv2ContentWidth>(
+                  onTap: () => showMv2SelectionSheet<Mv2ContentWidth>(
                     context: context,
                     title: '内容宽度',
                     options: Mv2ContentWidth.values,
@@ -95,10 +95,15 @@ class SettingsPage extends ConsumerWidget {
               badge: '阅读',
               children: <Widget>[
                 Mv2SettingsRow(
+                  label: '首页分类',
+                  icon: Icons.view_carousel_outlined,
+                  onTap: () => context.push('/feed-layout'),
+                ),
+                Mv2SettingsRow(
                   label: '外链打开方式',
                   icon: Icons.open_in_new_rounded,
                   value: settings.openLinkMode.label,
-                  onTap: () => _showSelectionSheet<Mv2LinkOpenMode>(
+                  onTap: () => showMv2SelectionSheet<Mv2LinkOpenMode>(
                     context: context,
                     title: '外链打开方式',
                     options: Mv2LinkOpenMode.values,
@@ -149,7 +154,7 @@ class SettingsPage extends ConsumerWidget {
                   label: '默认回复排序',
                   icon: Icons.sort_rounded,
                   value: settings.replySort.label,
-                  onTap: () => _showSelectionSheet<Mv2ReplySort>(
+                  onTap: () => showMv2SelectionSheet<Mv2ReplySort>(
                     context: context,
                     title: '默认回复排序',
                     options: Mv2ReplySort.values,
@@ -185,11 +190,6 @@ class SettingsPage extends ConsumerWidget {
                     ScaffoldMessenger.of(context)
                         .showSnackBar(const SnackBar(content: Text('缓存已清除')));
                   },
-                ),
-                Mv2SettingsRow(
-                  label: '浏览历史',
-                  icon: Icons.history_rounded,
-                  onTap: () => context.push('/history'),
                   showDivider: false,
                 ),
               ],
@@ -205,6 +205,11 @@ class SettingsPage extends ConsumerWidget {
                   onTap: () => context.push('/blocked-users'),
                 ),
                 Mv2SettingsRow(
+                  label: '隐私政策',
+                  icon: Icons.privacy_tip_outlined,
+                  onTap: () => _openExternal(_privacyUrl),
+                ),
+                Mv2SettingsRow(
                   label: '数据删除',
                   icon: Icons.delete_forever_outlined,
                   onTap: () => _confirmDataDeletion(context),
@@ -218,25 +223,14 @@ class SettingsPage extends ConsumerWidget {
               badge: '关于',
               children: <Widget>[
                 Mv2SettingsRow(
+                  label: '帮助与反馈',
+                  icon: Icons.feedback_outlined,
+                  onTap: () => context.push('/feedback'),
+                ),
+                Mv2SettingsRow(
                   label: '关于 MV2',
                   icon: Icons.info_outline_rounded,
                   onTap: () => context.push('/about'),
-                ),
-                Mv2SettingsRow(
-                  label: '当前版本',
-                  icon: Icons.new_releases_outlined,
-                  value: ref.watch(appVersionProvider).value ?? '…',
-                  showChevron: false,
-                ),
-                Mv2SettingsRow(
-                  label: 'GitHub',
-                  icon: Icons.code_rounded,
-                  onTap: () => _openExternal(_githubUrl),
-                ),
-                Mv2SettingsRow(
-                  label: '隐私政策',
-                  icon: Icons.privacy_tip_outlined,
-                  onTap: () => _openExternal(_privacyUrl),
                   showDivider: false,
                 ),
               ],
@@ -250,8 +244,6 @@ class SettingsPage extends ConsumerWidget {
 
 // --------------------------------------------------------------- helpers
 
-/// Project repository and the two policy pages published from it.
-const String _githubUrl = 'https://github.com/rwecho/V2ex.Maui2';
 const String _privacyUrl = 'https://rwecho.github.io/MV2/privacy.html';
 const String _deletionUrl = 'https://rwecho.github.io/MV2/deletion.html';
 
@@ -283,29 +275,6 @@ Future<void> _confirmDataDeletion(BuildContext context) async {
   if (!confirmed) return;
   Mv2Analytics.logDataDelete(target: 'deletion_page');
   await _openExternal(_deletionUrl);
-}
-
-/// Presents a token-styled single-choice bottom sheet.
-Future<void> _showSelectionSheet<T>({
-  required BuildContext context,
-  required String title,
-  required List<T> options,
-  required T selected,
-  required String Function(T option) labelOf,
-  required ValueChanged<T> onSelected,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: context.colors.elevatedSurface,
-    shape: const RoundedRectangleBorder(borderRadius: Mv2Radius.allXl),
-    builder: (BuildContext sheetContext) => _SelectionSheet<T>(
-      title: title,
-      options: options,
-      selected: selected,
-      labelOf: labelOf,
-      onSelected: onSelected,
-    ),
-  );
 }
 
 /// Confirmation dialog; resolves to `false` when dismissed.
@@ -370,101 +339,4 @@ Future<bool> _confirm({
     },
   );
   return result ?? false;
-}
-
-/// Sheet body: title + one row per option, with a check mark on the selection.
-class _SelectionSheet<T> extends StatelessWidget {
-  const _SelectionSheet({
-    required this.title,
-    required this.options,
-    required this.selected,
-    required this.labelOf,
-    required this.onSelected,
-  });
-
-  final String title;
-  final List<T> options;
-  final T selected;
-  final String Function(T option) labelOf;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Mv2Spacing.x4,
-              Mv2Spacing.x5,
-              Mv2Spacing.x4,
-              Mv2Spacing.x2,
-            ),
-            child: Text(
-              title,
-              style: context.text.sectionTitle.copyWith(
-                color: colors.textPrimary,
-              ),
-            ),
-          ),
-          for (final T option in options)
-            _SelectionOption(
-              label: labelOf(option),
-              selected: option == selected,
-              onTap: () {
-                Navigator.of(context).pop();
-                onSelected(option);
-              },
-            ),
-          const SizedBox(height: Mv2Spacing.x3),
-        ],
-      ),
-    );
-  }
-}
-
-class _SelectionOption extends StatelessWidget {
-  const _SelectionOption({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: Mv2Spacing.minTapTarget),
-        padding: const EdgeInsets.symmetric(
-          horizontal: Mv2Spacing.x4,
-          vertical: Mv2Spacing.x3,
-        ),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                label,
-                style: context.text.body.copyWith(
-                  color: selected ? colors.accent : colors.textPrimary,
-                ),
-              ),
-            ),
-            if (selected)
-              Icon(Icons.check_rounded, size: 20, color: colors.accent),
-          ],
-        ),
-      ),
-    );
-  }
 }

@@ -22,8 +22,11 @@ import 'html_dom.dart';
 /// `preceding-sibling::div` — the site has since changed, so this reads the
 /// explicit classes instead.
 V2Pagination parsePagination(Element root) {
+  final input = root.querySelector('input.page_input');
   final current =
-      parseIntOrNull(root.querySelector('a.page_current')?.text) ?? 1;
+      parseIntOrNull(root.querySelector('a.page_current')?.text) ??
+      parseIntOrNull(input?.attributes['value']) ??
+      1;
 
   var maximum = current;
   for (final anchor in root.querySelectorAll('a.page_normal')) {
@@ -32,11 +35,8 @@ V2Pagination parsePagination(Element root) {
   }
 
   // Some pages (notifications) only expose `<input class="page_input">`.
-  final input = root.querySelector('input.page_input');
   final fromInput = parseIntOrNull(input?.attributes['max']);
   if (fromInput != null && fromInput > maximum) maximum = fromInput;
-  final currentInput = parseIntOrNull(input?.attributes['value']);
-  if (currentInput != null && currentInput > current) maximum = currentInput;
 
   return V2Pagination(current: current, maximum: maximum < 1 ? 1 : maximum);
 }

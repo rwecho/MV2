@@ -80,7 +80,7 @@ void main() {
     );
   });
 
-  test('a rejected upload surfaces Imgur\'s reason', () async {
+  test('a rate-limited upload offers localized guidance', () async {
     final adapter = _FakeAdapter(
       status: 403,
       body: '{"success":false,"data":{"error":"Rate limit exceeded"}}',
@@ -92,7 +92,7 @@ void main() {
         isA<ServerFailure>().having(
           (failure) => failure.message,
           'message',
-          contains('Rate limit exceeded'),
+          '图片上传过于频繁，请稍后重试。',
         ),
       ),
     );

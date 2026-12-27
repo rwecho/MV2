@@ -103,9 +103,10 @@ class _PublishTopicPageState extends ConsumerState<PublishTopicPage> {
       );
     }
     if (openInPane) {
-      ProviderScope.containerOf(context, listen: false)
-          .read(tabletTopicPaneProvider.notifier)
-          .open(topicId, null);
+      ProviderScope.containerOf(
+        context,
+        listen: false,
+      ).read(tabletTopicPaneProvider.notifier).open(topicId, null);
     }
     // Pop before showing the confirmation: a SnackBar attached to a scaffold
     // that is being disposed in the same frame caused a Hero-tag crash on the
@@ -159,9 +160,8 @@ class _PublishTopicPageState extends ConsumerState<PublishTopicPage> {
   void _encodeBase64() {
     final selection = _content.selection;
     if (!selection.isValid || selection.isCollapsed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('先选中要编码的文字，再点编码')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('先选中要编码的文字，再点编码')));
       return;
     }
     _content.value = Base64Text.encodeSelection(_content.value);
@@ -325,7 +325,7 @@ class _PublishTopicPageState extends ConsumerState<PublishTopicPage> {
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
-                    hintText: '写下正文，支持 Markdown...',
+                    hintText: '写下正文…',
                     hintStyle: context.text.body.copyWith(
                       color: colors.textTertiary,
                     ),
@@ -369,20 +369,16 @@ class _NodeSelector extends StatelessWidget {
             color: selected ? colors.accent : colors.textTertiary,
           ),
           const SizedBox(width: Mv2Spacing.x3),
-          Text(
-            selected ? (title ?? slug!) : '选择节点',
-            style: context.text.bodyStrong.copyWith(
-              color: selected ? colors.textPrimary : colors.textTertiary,
+          Expanded(
+            child: Text(
+              selected ? (title ?? slug!) : '选择节点',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.bodyStrong.copyWith(
+                color: selected ? colors.textPrimary : colors.textTertiary,
+              ),
             ),
           ),
-          if (selected && title != null) ...<Widget>[
-            const SizedBox(width: Mv2Spacing.x2),
-            Text(
-              '/go/$slug',
-              style: context.text.metadata.copyWith(color: colors.textTertiary),
-            ),
-          ],
-          const Spacer(),
           Icon(
             Icons.keyboard_arrow_right_rounded,
             size: 20,
@@ -698,7 +694,7 @@ class _NodePickerSheetState extends ConsumerState<_NodePickerSheet> {
                           contentPadding: const EdgeInsets.symmetric(
                             vertical: Mv2Spacing.x2,
                           ),
-                          hintText: '搜索节点名称或 slug',
+                          hintText: '搜索节点',
                           hintStyle: context.text.body.copyWith(
                             color: colors.textTertiary,
                           ),
@@ -722,6 +718,11 @@ class _NodePickerSheetState extends ConsumerState<_NodePickerSheet> {
                 ),
                 data: (all) {
                   final term = _query.text.trim().toLowerCase();
+                  final seen = <String>{};
+                  final duplicates = <String>{
+                    for (final node in all)
+                      if (!seen.add(node.name)) node.name,
+                  };
                   final filtered = term.isEmpty
                       ? all
                       : all
@@ -739,7 +740,7 @@ class _NodePickerSheetState extends ConsumerState<_NodePickerSheet> {
                       ? <RecentPublishNode>[
                           for (final entry
                               in ref.watch(recentPublishNodesProvider).value ??
-                              const <RecentPublishNode>[])
+                                  const <RecentPublishNode>[])
                             if (all.any((node) => node.key == entry.slug))
                               entry,
                         ]
@@ -772,10 +773,10 @@ class _NodePickerSheetState extends ConsumerState<_NodePickerSheet> {
                             node: all.firstWhere(
                               (node) => node.key == entry.slug,
                             ),
+                            duplicates: duplicates,
                             selected: entry.slug == widget.selected,
-                            onTap: () => Navigator.of(
-                              context,
-                            ).pop((slug: entry.slug, title: entry.title)),
+                            onTap: () => Navigator.of(context)
+                                .pop((slug: entry.slug, title: entry.title)),
                           );
                         }
                         if (index == recent.length + 1) {
@@ -785,6 +786,7 @@ class _NodePickerSheetState extends ConsumerState<_NodePickerSheet> {
                       final node = filtered[index - recentHeader];
                       return _NodePickerRow(
                         node: node,
+                        duplicates: duplicates,
                         selected: node.key == widget.selected,
                         onTap: () =>
                             Navigator.of(context)
@@ -829,12 +831,14 @@ class _RecentSectionLabel extends StatelessWidget {
 
 class _NodePickerRow extends StatelessWidget {
   const _NodePickerRow({
+    required this.duplicates,
     required this.node,
     required this.selected,
     required this.onTap,
   });
 
   final V2Node node;
+  final Set<String> duplicates;
   final bool selected;
   final VoidCallback onTap;
 
@@ -861,22 +865,13 @@ class _NodePickerRow extends StatelessWidget {
             ),
             const SizedBox(width: Mv2Spacing.x3),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    node.name,
-                    style: context.text.bodyStrong.copyWith(
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    '/go/${node.key}',
-                    style: context.text.metadata.copyWith(
-                      color: colors.textTertiary,
-                    ),
-                  ),
-                ],
+              child: Text(
+                duplicates.contains(node.name)
+                    ? '${node.name} · ${node.key}'
+                    : node.name,
+                style: context.text.bodyStrong.copyWith(
+                  color: colors.textPrimary,
+                ),
               ),
             ),
             if (selected)

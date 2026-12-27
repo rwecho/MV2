@@ -131,8 +131,11 @@ class _GoogleLoginPageState extends ConsumerState<GoogleLoginPage> {
   }
 
   bool _isV2ex(Uri url) =>
-      url.scheme == 'https' &&
-      (url.host == V2exEndpoints.host || url.host == 'v2ex.com');
+      V2exEndpoints.isLoginOrigin(url) ||
+      (url.scheme == 'https' &&
+          url.host == 'v2ex.com' &&
+          url.port == 443 &&
+          url.userInfo.isEmpty);
 
   /// Extracts `/auth/google?once=…` from the rendered button's inline
   /// handler and follows it. Falls back to a synthetic click when V2EX
@@ -186,7 +189,7 @@ class _GoogleLoginPageState extends ConsumerState<GoogleLoginPage> {
             continue;
           }
           if (!_active) return;
-          setState(() => _error = '未能读取登录会话，请重试。');
+          setState(() => _error = '暂时无法确认登录状态，请重试。');
           _harvesting = false;
           return;
         }
@@ -212,12 +215,12 @@ class _GoogleLoginPageState extends ConsumerState<GoogleLoginPage> {
           await Future<void>.delayed(const Duration(milliseconds: 800));
           continue;
         }
-        setState(() => _error = '尚未同步登录状态，请点击重新同步；若网页尚未登录，请先完成登录。');
+        setState(() => _error = '请在网页完成登录后重试。');
         _harvesting = false;
       }
-    } catch (error) {
+    } catch (_) {
       if (!_active) return;
-      setState(() => _error = '登录失败：$error');
+      setState(() => _error = '暂时无法完成登录，请重试。');
       _harvesting = false;
     } finally {
       _harvesting = false;

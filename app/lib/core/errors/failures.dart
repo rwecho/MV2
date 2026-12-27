@@ -74,7 +74,7 @@ class ServerFailure extends Failure {
 /// logs and never silently rendered as empty content.
 class ParseFailure extends Failure {
   const ParseFailure(this.detail, {super.cause, super.stackTrace})
-    : super('数据解析失败，页面结构可能已变更。');
+    : super('暂时无法加载内容，请稍后重试。');
 
   final String detail;
 
@@ -85,7 +85,7 @@ class ParseFailure extends Failure {
 /// Anything we failed to classify.
 class UnknownFailure extends Failure {
   const UnknownFailure({
-    String message = '发生未知错误，请重试。',
+    String message = '操作未完成，请重试。',
     super.cause,
     super.stackTrace,
   }) : super(message);
@@ -94,4 +94,30 @@ class UnknownFailure extends Failure {
 /// 200-with-error-body responses from V2EX write endpoints (`Problem` blocks).
 class ActionRejectedFailure extends Failure {
   const ActionRejectedFailure(super.message, {super.cause, super.stackTrace});
+}
+
+/// Called at presentation time, after retry logic has read the original
+/// rejection. Only short, plain validation messages belong in the UI.
+List<String> userValidationMessages(
+  List<String> errors, {
+  required String fallback,
+}) {
+  final messages = <String>{};
+  for (final raw in errors) {
+    final message = raw.trim();
+    if (message.length > 100 ||
+        !RegExp(r'[一-龥]').hasMatch(message) ||
+        RegExp(
+          r'[<>{}\r\n]|\b(?:http\w*|exception|error|traceback|cookie|once|token|sql|stack|json|undefined|debug)\b|\w+Exception|\w+Error|://',
+          caseSensitive: false,
+        ).hasMatch(message)) {
+      continue;
+    }
+    if (message.toUpperCase().contains('CSRF')) {
+      messages.add('操作已过期，请重试。');
+    } else {
+      messages.add(message);
+    }
+  }
+  return messages.isEmpty ? [fallback] : messages.take(3).toList();
 }

@@ -11,7 +11,9 @@ void main() {
   test('默认回复排序 persists to mv2.replySort and hydrates back', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final first = ProviderContainer();
-    await first.read(settingsProvider.notifier).setReplySort(Mv2ReplySort.likes);
+    await first
+        .read(settingsProvider.notifier)
+        .setReplySort(Mv2ReplySort.likes);
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('mv2.replySort'), 'likes');
@@ -37,9 +39,7 @@ void main() {
     final container = ProviderContainer();
 
     unawaited(
-      container
-          .read(settingsProvider.notifier)
-          .setReplySort(Mv2ReplySort.time),
+      container.read(settingsProvider.notifier).setReplySort(Mv2ReplySort.time),
     );
     await Future<void>.delayed(const Duration(milliseconds: 30));
 
@@ -62,4 +62,26 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     container.dispose();
   });
+
+  test(
+    'early font change preserves saved theme and switches on restart',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'mv2.colorMode': 'light',
+        'mv2.haptics': false,
+      });
+      final c = ProviderContainer.test();
+      await c.read(settingsProvider.notifier).setFontSize(Mv2FontSize.large);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.read(settingsProvider).colorMode, Mv2ColorMode.light);
+      expect(c.read(settingsProvider).hapticsEnabled, isFalse);
+      expect(c.read(settingsProvider).fontSize, Mv2FontSize.large);
+      await c.read(settingsProvider.notifier).setColorMode(Mv2ColorMode.dark);
+      final fresh = ProviderContainer.test();
+      fresh.read(settingsProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(fresh.read(settingsProvider).colorMode, Mv2ColorMode.dark);
+      expect(fresh.read(settingsProvider).fontSize, Mv2FontSize.large);
+    },
+  );
 }

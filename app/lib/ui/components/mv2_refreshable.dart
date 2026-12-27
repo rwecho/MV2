@@ -34,6 +34,8 @@ class Mv2Refreshable extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return RefreshIndicator(
+      // Android users often start pulling before the list reaches offset 0.
+      triggerMode: RefreshIndicatorTriggerMode.anywhere,
       onRefresh: () => _refresh(context),
       color: colors.accent,
       backgroundColor: colors.surface,

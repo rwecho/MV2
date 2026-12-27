@@ -25,7 +25,7 @@ class ReaderFailureView extends StatelessWidget {
       color: context.colors.background,
       child: Mv2StateView(
         kind: Mv2StateKind.error,
-        title: '无法提取正文',
+        title: '网页加载失败',
         description: description,
         actionLabel: '用浏览器打开',
         onAction: onOpenExternal,

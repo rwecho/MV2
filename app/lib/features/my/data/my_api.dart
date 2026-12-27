@@ -100,6 +100,45 @@ class MyApi {
     );
   }
 
+  /// Member activity has the same markup as 我的主题 / 我的回复. Use the
+  /// requested profile, never the signed-in user's name or private list.
+  Future<MyTopicPage> memberActivity(
+    String member, {
+    required bool replies,
+    required int page,
+  }) async {
+    final name = Uri.encodeComponent(member);
+    final path = replies
+        ? MyEndpoints.memberReplies(name, page: page)
+        : MyEndpoints.memberTopics(name, page: page);
+    final result = await _client.get(
+      path,
+      referer: 'https://www.v2ex.com/member/$name',
+    );
+    if (result.isRedirect) throw const AuthFailure();
+    final html = result.body;
+    final document = parseHtmlDocument(html);
+    final main = document.querySelector('#Main');
+    final owner = main
+        ?.querySelector('.header a[href^="/member/"]')
+        ?.text
+        .trim();
+    if (main == null || owner?.toLowerCase() != member.toLowerCase()) {
+      throw const ParseFailure('member activity header');
+    }
+    final pagination = parsePagination(main);
+    final rows = replies
+        ? _parseMemberReplies(html)
+        : FeedParser.parseTopicList(html);
+    if (pagination.current != page ||
+        (rows.isEmpty &&
+            main.querySelector(replies ? '.dock_area' : '.cell.item') !=
+                null)) {
+      throw const ParseFailure('member activity rows');
+    }
+    return MyTopicPage(topics: rows, pagination: pagination);
+  }
+
   /// 收藏 — the signed-in member's favourite topics (`/my/topics`).
   Future<MyTopicPage> favoriteTopics({int page = 1}) {
     return _topicPage(MyEndpoints.favoriteTopics(page: page));

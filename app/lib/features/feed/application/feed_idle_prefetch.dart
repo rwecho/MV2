@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'feed_layout.dart';
 import '../../../core/data/cache_ttl.dart';
 import '../../../core/data/home_tab.dart';
 import '../../../core/data/v2ex_providers.dart';
@@ -15,7 +16,7 @@ import '../../../core/network/mv2_http_client.dart';
 /// 自己会再请求。
 Future<void> prefetchNeighborFeeds(Ref ref, HomeTab tab) async {
   final api = ref.read(v2exApiProvider);
-  for (final neighbor in _neighborsOf(tab)) {
+  for (final neighbor in _neighborsOf(ref, tab)) {
     if (!ref.mounted) return;
     try {
       final cached = await api.feedCached(neighbor, maxAge: CacheTtl.feedFresh);
@@ -30,9 +31,15 @@ Future<void> prefetchNeighborFeeds(Ref ref, HomeTab tab) async {
 
 /// PageView 顺序上的左右邻居，跳过 VXNA（聚合页走 [xnaFeedProvider]，不在
 /// 话题列表缓存体系内）。
-List<HomeTab> _neighborsOf(HomeTab tab) {
-  final values = HomeTab.values;
-  final index = tab.index;
+List<HomeTab> _neighborsOf(Ref ref, HomeTab tab) {
+  final values = ref
+      .read(feedLayoutProvider)
+      .sections
+      .map((s) => s.tab)
+      .whereType<HomeTab>()
+      .toList();
+  final index = values.indexOf(tab);
+  if (index < 0) return [];
   return <HomeTab>[
     if (index > 0) values[index - 1],
     if (index + 1 < values.length) values[index + 1],

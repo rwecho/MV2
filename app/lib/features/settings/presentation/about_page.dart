@@ -1,16 +1,15 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../design_system/effects/mv2_glass.dart';
 import '../../../design_system/theme/mv2_theme.dart';
 import '../../../design_system/tokens/mv2_radius.dart';
 import '../../../design_system/tokens/mv2_spacing.dart';
 import '../../../ui/components/mv2_page_header.dart';
 import '../../../ui/components/mv2_page_scaffold.dart';
 import '../../../ui/components/mv2_settings_row.dart';
+import '../../profile/application/app_promotion.dart';
 import '../application/settings_providers.dart';
 
 /// 关于 MV2 — app identity plus the project's policy links.
@@ -68,7 +67,7 @@ class AboutPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: Mv2Spacing.x4),
                   Text(
-                    'MV2 是一个面向移动端的 V2EX 第三方客户端',
+                    'V2EX 第三方客户端',
                     textAlign: TextAlign.center,
                     style: context.text.body.copyWith(
                       color: colors.textSecondary,
@@ -76,7 +75,7 @@ class AboutPage extends ConsumerWidget {
                   ),
                   const SizedBox(height: Mv2Spacing.x2),
                   Text(
-                    '内容与数据来自 V2EX 与 sov2ex（非官方客户端）',
+                    '内容来自 V2EX，搜索由 sov2ex 提供',
                     textAlign: TextAlign.center,
                     style: context.text.metadata.copyWith(
                       color: colors.textTertiary,
@@ -84,6 +83,37 @@ class AboutPage extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
+
+            Mv2SettingsGroup(
+              children: [
+                Material(
+                  type: MaterialType.transparency,
+                  child: ExpansionTile(
+                    title: Text('本版更新', style: context.text.itemTitle),
+                    children: const [
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        child: Text(
+                          '首页可添加常用节点，双击当前分类回顶。点「继续读」回到上次阅读的位置，点用户名查看公开主题和回复。',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (AppPromotion.onStorePlatform)
+                  Mv2SettingsRow(
+                    label: '给 MV2 评分',
+                    icon: Icons.star_outline,
+                    onTap: () => AppPromotion.requestReview(context),
+                  ),
+                Mv2SettingsRow(
+                  label: '赞助 MV2 或恢复购买',
+                  icon: Icons.favorite_outline,
+                  onTap: () => context.push('/pro'),
+                  showDivider: false,
+                ),
+              ],
             ),
 
             // ----------------------------------------------------- 相关链接
@@ -94,45 +124,10 @@ class AboutPage extends ConsumerWidget {
                   label: 'GitHub',
                   icon: Icons.code_rounded,
                   onTap: () => _openExternal(_githubUrl),
-                ),
-                Mv2SettingsRow(
-                  label: '隐私政策',
-                  icon: Icons.privacy_tip_outlined,
-                  onTap: () => _openExternal(_privacyUrl),
-                ),
-                Mv2SettingsRow(
-                  label: '数据删除',
-                  icon: Icons.delete_forever_outlined,
-                  onTap: () => _confirmDeletion(context),
                   showDivider: false,
                 ),
               ],
             ),
-
-            // ------------------------------------------ 数据来源（仅调试）
-            if (kDebugMode) ...<Widget>[
-              const SizedBox(height: Mv2Spacing.x6),
-              Text(
-                '数据来源 / 版本',
-                style: context.text.metadata.copyWith(
-                  color: colors.textTertiary,
-                ),
-              ),
-              const SizedBox(height: Mv2Spacing.x2),
-              Mv2Surface(
-                borderRadius: Mv2Radius.allMd,
-                shadowed: false,
-                padding: const EdgeInsets.all(Mv2Spacing.x4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const _DebugLine(label: '数据来源', value: 'V2EX · sov2ex'),
-                    const SizedBox(height: Mv2Spacing.x2),
-                    _DebugLine(label: '版本', value: appVersion),
-                  ],
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -142,85 +137,10 @@ class AboutPage extends ConsumerWidget {
 
 // --------------------------------------------------------------- helpers
 
-/// Repository and the two policy pages published from it.
+/// Project repository.
 const String _githubUrl = 'https://github.com/rwecho/V2ex.Maui2';
-const String _privacyUrl = 'https://rwecho.github.io/MV2/privacy.html';
-const String _deletionUrl = 'https://rwecho.github.io/MV2/deletion.html';
 
 /// Opens an external page in the OS browser (never an in-app webview).
 Future<void> _openExternal(String url) async {
   await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-}
-
-/// 数据删除 explains the browser hand-off before leaving the app.
-Future<void> _confirmDeletion(BuildContext context) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (BuildContext dialogContext) {
-      final colors = dialogContext.colors;
-      return AlertDialog(
-        backgroundColor: colors.elevatedSurface,
-        shape: const RoundedRectangleBorder(borderRadius: Mv2Radius.allXl),
-        title: Text(
-          '数据删除',
-          style: dialogContext.text.sectionTitle.copyWith(
-            color: colors.textPrimary,
-          ),
-        ),
-        content: Text(
-          '将打开浏览器前往数据删除说明页面，确定继续吗？',
-          style: dialogContext.text.bodySmall.copyWith(
-            color: colors.textSecondary,
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(
-              '取消',
-              style: dialogContext.text.button.copyWith(
-                color: colors.textSecondary,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(
-              '打开',
-              style: dialogContext.text.button.copyWith(color: colors.danger),
-            ),
-          ),
-        ],
-      );
-    },
-  );
-  if (confirmed != true) return;
-  await _openExternal(_deletionUrl);
-}
-
-/// Quiet label/value line used only by the debug source block.
-class _DebugLine extends StatelessWidget {
-  const _DebugLine({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-
-    return Row(
-      children: <Widget>[
-        Text(
-          label,
-          style: context.text.metadata.copyWith(color: colors.textSecondary),
-        ),
-        const Spacer(),
-        Text(
-          value,
-          style: context.text.metadata.copyWith(color: colors.textTertiary),
-        ),
-      ],
-    );
-  }
 }

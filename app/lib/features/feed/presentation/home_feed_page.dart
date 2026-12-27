@@ -19,11 +19,12 @@ import '../../../ui/components/mv2_scroll_collapse.dart';
 import '../../../ui/components/mv2_tab_strip.dart';
 import '../../../ui/components/states/mv2_skeleton.dart';
 import '../../../ui/components/states/mv2_state_view.dart';
-import '../../../ui/components/topic_item.dart';
+import '../application/feed_layout.dart';
+import 'topic_stream.dart';
 import '../../../ui/components/xna_item.dart';
 import '../../auth/presentation/mv2_account_avatar.dart';
 import '../../shell/application/shell_chrome.dart';
-import '../../topic/application/open_topic.dart';
+import '../../nodes/presentation/node_topic_page.dart';
 import '../application/feed_providers.dart';
 
 /// Home feed page.
@@ -43,6 +44,40 @@ class HomeFeedPage extends ConsumerStatefulWidget {
 
 class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
   late final PageController _pageController;
+  final _scroll = <String, ScrollController>{};
+  ScrollController _controller(String id) =>
+      _scroll.putIfAbsent(id, ScrollController.new);
+  late int _index;
+  DateTime? _lastTap;
+  bool _syncing = false;
+  int _initial(FeedLayout layout) {
+    final id =
+        layout.start ??
+        ref.read(feedLayoutProvider.notifier).last ??
+        ref.read(homeTabProvider).name;
+    return layout.sections
+        .indexWhere((s) => s.id == id)
+        .clamp(0, layout.sections.length - 1);
+  }
+
+  void _sync(FeedLayout layout) {
+    _syncing = true;
+    _index = _initial(layout);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_pageController.hasClients) _pageController.jumpToPage(_index);
+      _syncing = false;
+    });
+  }
+
+  void _select(int index) {
+    final section = ref.read(feedLayoutProvider).sections[index];
+    setState(() => _index = index);
+    ref.read(feedLayoutProvider.notifier).remember(section.id);
+    if (section.tab != null) {
+      ref.read(homeTabProvider.notifier).select(section.tab!);
+    }
+  }
 
   /// True while a tap-driven page animation is running, so the provider
   /// listener does not fight the explicit `animateToPage`.
@@ -56,13 +91,15 @@ class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(
-      initialPage: ref.read(homeTabProvider).index,
-    );
+    _index = _initial(ref.read(feedLayoutProvider));
+    _pageController = PageController(initialPage: _index);
   }
 
   @override
   void dispose() {
+    for (final c in _scroll.values) {
+      c.dispose();
+    }
     _pageController.dispose();
     super.dispose();
   }
@@ -83,8 +120,29 @@ class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
   }
 
   void _onTabSelected(int index) {
+    final now = DateTime.now();
+    if (index == _index) {
+      if (_lastTap != null &&
+          now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
+        final controller = _controller(
+          ref.read(feedLayoutProvider).sections[index].id,
+        );
+        if (controller.hasClients) {
+          controller.animateTo(
+            0,
+            duration: Mv2Motion.tab,
+            curve: Mv2Motion.standard,
+          );
+        }
+        _lastTap = null;
+      } else {
+        _lastTap = now;
+      }
+      return;
+    }
+    _lastTap = null;
     _animatingFromTap = true;
-    ref.read(homeTabProvider.notifier).select(HomeTab.values[index]);
+    _select(index);
     _pageController
         .animateToPage(
           index,
@@ -96,16 +154,13 @@ class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
 
   @override
   Widget build(BuildContext context) {
-    final tab = ref.watch(homeTabProvider);
+    final layout = ref.watch(feedLayoutProvider);
     final twoPane = mv2IsTwoPane(context);
-
-    // Selection can also change outside a swipe — restoring the persisted tab
-    // after hydration. Jump (not animate) there so launch does not sweep across
-    // the whole row.
-    ref.listen<HomeTab>(homeTabProvider, (previous, next) {
-      if (_animatingFromTap || !_pageController.hasClients) return;
-      if (_pageController.page?.round() == next.index) return;
-      _pageController.jumpToPage(next.index);
+    ref.listen(feedLayoutProvider, (_, next) => _sync(next));
+    ref.listen<HomeTab>(homeTabProvider, (_, next) {
+      if (ref.read(feedLayoutProvider.notifier).last == null) {
+        setState(() => _sync(ref.read(feedLayoutProvider)));
+      }
     });
 
     // The hosted iOS toolbar overlays the body; Android reserves its animated
@@ -183,8 +238,10 @@ class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
               ),
             ),
           Mv2TabStrip(
-            labels: <String>[for (final tab in HomeTab.values) tab.label],
-            selectedIndex: tab.index,
+            labels: <String>[
+              for (final section in layout.sections) section.label,
+            ],
+            selectedIndex: _index,
             onChanged: _onTabSelected,
           ),
           const SizedBox(height: Mv2Spacing.x3),
@@ -193,15 +250,27 @@ class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
               onNotification: _onScrollNotification,
               child: PageView.builder(
                 controller: _pageController,
-                itemCount: HomeTab.values.length,
-                onPageChanged: (index) => ref
-                    .read(homeTabProvider.notifier)
-                    .select(HomeTab.values[index]),
+                itemCount: layout.sections.length,
+                onPageChanged: (index) {
+                  if (!_syncing && !_animatingFromTap && index != _index) {
+                    _select(index);
+                  }
+                },
                 itemBuilder: (context, index) {
-                  final pageTab = HomeTab.values[index];
-                  return pageTab.isAggregator
-                      ? const _XnaFeedBody()
-                      : _TopicFeedBody(tab: pageTab);
+                  final section = layout.sections[index];
+                  final controller = _controller(section.id);
+                  final tab = section.tab;
+                  return KeyedSubtree(
+                    key: ValueKey(section.id),
+                    child: tab == null
+                        ? NodeStream(
+                            nodeName: section.node,
+                            controller: controller,
+                          )
+                        : tab.isAggregator
+                        ? _XnaFeedBody(controller)
+                        : _TopicFeedBody(tab: tab, controller: controller),
+                  );
                 },
               ),
             ),
@@ -214,13 +283,13 @@ class _HomeFeedPageState extends ConsumerState<HomeFeedPage> {
 
 /// Topic-list tab (`/?tab={slug}`).
 class _TopicFeedBody extends ConsumerWidget {
-  const _TopicFeedBody({required this.tab});
+  const _TopicFeedBody({required this.tab, required this.controller});
+  final ScrollController controller;
 
   final HomeTab tab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bottomInset = Mv2PageScaffold.bottomContentInset(context);
     Future<void> refresh() {
       // Mv2Refreshable 仅手势下拉触发,无需再区分触发方式。
       Mv2Analytics.logFeedRefresh(tab: tab.slug);
@@ -240,39 +309,21 @@ class _TopicFeedBody extends ConsumerWidget {
                 child: const Mv2StateView(kind: Mv2StateKind.empty),
               );
             }
-            return Mv2Refreshable(
-              onRefresh: refresh,
-              child: ListView.separated(
-                // Per-tab storage so a swipe away and back restores the offset.
-                key: PageStorageKey<String>('home-feed-${tab.name}'),
-                // Short lists must still be pullable.
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  Mv2Spacing.pageNarrow,
-                  0,
-                  Mv2Spacing.pageNarrow,
-                  bottomInset,
-                ),
-                itemCount: topics.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: Mv2Spacing.x3),
-                itemBuilder: (context, index) {
-                  final topic = topics[index];
-                  return TopicItem(
-                    topic: topic,
-                    onTap: () => openTopic(
-                      context,
-                      topic.id,
-                      initialTitle: topic.title,
-                      source: 'feed',
-                    ),
-                  );
-                },
-              ),
+            return TopicStream(
+              first: topics,
+              controller: controller,
+              storageKey: 'home-feed-${tab.name}',
+              refresh: refresh,
+              appendRecent: tab == HomeTab.all,
+              onBrowseRecent: tab == HomeTab.all
+                  ? null
+                  : () => context.push('/recent'),
             );
           },
           loading: () => Padding(
-            padding: EdgeInsets.only(bottom: bottomInset),
+            padding: EdgeInsets.only(
+              bottom: Mv2PageScaffold.bottomContentInset(context),
+            ),
             child: const TopicListSkeleton(),
           ),
           error: (_, _) => Mv2RefreshableFill(
@@ -289,7 +340,8 @@ class _TopicFeedBody extends ConsumerWidget {
 
 /// The VXNA aggregator tab (`/xna`): external articles, not on-site topics.
 class _XnaFeedBody extends ConsumerWidget {
-  const _XnaFeedBody();
+  const _XnaFeedBody(this.controller);
+  final ScrollController controller;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -316,6 +368,7 @@ class _XnaFeedBody extends ConsumerWidget {
               onRefresh: refresh,
               child: ListView.separated(
                 key: const PageStorageKey<String>('home-feed-vxna'),
+                controller: controller,
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(
                   Mv2Spacing.pageNarrow,

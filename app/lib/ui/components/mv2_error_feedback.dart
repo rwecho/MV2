@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/failures.dart';
+import '../../core/errors/feedback_issue.dart';
 
 /// Standard MV2 write-action feedback.
 ///
@@ -17,6 +18,7 @@ String mv2DescribeError(Object error) {
 /// Shows the standard failure SnackBar, replacing any current one so repeated
 /// failures do not queue up.
 void mv2ShowError(BuildContext context, Object error) {
+  FeedbackIssue.note(error);
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   messenger

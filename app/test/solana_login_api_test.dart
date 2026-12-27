@@ -53,7 +53,8 @@ class _FakeClient extends Mv2HttpClient {
 }
 
 void main() {
-  final signature = 'ab' * 64;  const publicKey = '3r6oHLZQpB6WVnxgkAEyLTidBtkPxR8UriWy6iJUZCGE';
+  final signature = 'ab' * 64;
+  const publicKey = '3r6oHLZQpB6WVnxgkAEyLTidBtkPxR8UriWy6iJUZCGE';
   const message = 'Sign in to V2EX: 1758417000';
 
   Future<({_FakeClient client, V2SolanaLoginResult result})> submit(
@@ -82,21 +83,26 @@ void main() {
     });
   });
 
-  test('visits /signin first to mirror the browser same-origin fetch', () async {
-    final (:client, result: _) = await submit(200, '');
-    expect(client.gets, contains(V2exEndpoints.signInWithNext));
-    expect(client.posts.single.path, V2exEndpoints.authSolana);
-  });
+  test(
+    'visits /signin first to mirror the browser same-origin fetch',
+    () async {
+      final (:client, result: _) = await submit(200, '');
+      expect(client.gets, contains(V2exEndpoints.signInWithNext));
+      expect(client.posts.single.path, V2exEndpoints.authSolana);
+    },
+  );
 
-  test('404 "Address is not linked to any member" is structured, not an error',
-      () async {
-    final (client: _, :result) = await submit(
-      404,
-      '{"error": "Address is not linked to any member"}',
-    );
-    expect(result.success, isFalse);
-    expect(result.walletLinked, isFalse);
-  });
+  test(
+    '404 "Address is not linked to any member" is structured, not an error',
+    () async {
+      final (client: _, :result) = await submit(
+        404,
+        '{"error": "Address is not linked to any member"}',
+      );
+      expect(result.success, isFalse);
+      expect(result.walletLinked, isFalse);
+    },
+  );
 
   test('a stale timestamp surfaces the guidance, not raw English', () async {
     final (client: _, :result) = await submit(
@@ -109,13 +115,16 @@ void main() {
   });
 
   test('an invalid signature points at the private key', () async {
-    final (client: _, :result) = await submit(401, '{"error": "Invalid signature"}');
+    final (client: _, :result) = await submit(
+      401,
+      '{"error": "Invalid signature"}',
+    );
     expect(result.serverError, contains('私钥'));
   });
 
   test('a non-JSON rejection falls back to a generic message', () async {
     final (client: _, :result) = await submit(500, '<html>boom</html>');
     expect(result.success, isFalse);
-    expect(result.serverError, contains('500'));
+    expect(result.serverError, '暂时无法登录，请稍后重试。');
   });
 }

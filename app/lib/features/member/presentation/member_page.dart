@@ -8,13 +8,14 @@ import '../../../design_system/theme/mv2_theme.dart';
 import '../../../design_system/tokens/mv2_radius.dart';
 import '../../../design_system/tokens/mv2_spacing.dart';
 import '../../../shared/models/models.dart';
+import '../../blocked/application/blocked_content.dart';
+import '../../blocked/application/blocked_users_controller.dart';
 import '../../../ui/components/mv2_error_feedback.dart';
 import '../../../ui/components/mv2_page_header.dart';
 import '../../../ui/components/mv2_page_scaffold.dart';
 import '../../../ui/components/mv2_refreshable.dart';
 import '../../../ui/components/states/mv2_skeleton.dart';
 import '../../../ui/components/states/mv2_state_view.dart';
-import '../../../ui/components/topic_item.dart';
 import '../../../ui/primitives/mv2_avatar.dart';
 import '../../topic/application/open_topic.dart';
 import '../application/member_providers.dart';
@@ -40,7 +41,7 @@ class MemberPage extends ConsumerWidget {
     );
 
     return Mv2PageScaffold(
-      header: Mv2SecondaryHeader(title: username, onBack: () => context.pop()),
+      header: Mv2SecondaryHeader(title: '用户主页', onBack: () => context.pop()),
       child: profile.when(
         skipLoadingOnReload: true,
         loading: () => const _MemberSkeleton(),
@@ -55,9 +56,10 @@ class MemberPage extends ConsumerWidget {
               ),
         data: (data) => data == null
             ? const _MemberNotFound()
-            : Mv2Refreshable(
-                onRefresh: () => ref.refresh(memberProvider(username).future),
-                child: _MemberBody(profile: data),
+            : _MemberBody(
+                key: ValueKey(username),
+                profile: data,
+                username: username,
               ),
       ),
     );
@@ -78,50 +80,227 @@ class _MemberNotFound extends StatelessWidget {
   }
 }
 
-/// Scrollable profile: identity card, optional stats strip, recent topics.
-class _MemberBody extends StatelessWidget {
-  const _MemberBody({required this.profile});
-
+class _MemberBody extends ConsumerWidget {
+  const _MemberBody({super.key, required this.profile, required this.username});
   final V2Profile profile;
+  final String username;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final blocked = ref
+        .watch(blockedUsersProvider)
+        .contains(profile.user.username);
+    return DefaultTabController(
+      length: 2,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: constraints.maxHeight * .4,
+              ),
+              child: SingleChildScrollView(
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                child: _MemberHeaderCard(profile: profile),
+              ),
+            ),
+            if (blocked)
+              const Expanded(child: Center(child: Text('已屏蔽此用户')))
+            else ...[
+              TabBar(
+                labelColor: colors.accent,
+                unselectedLabelColor: colors.textSecondary,
+                labelStyle: context.text.itemTitle,
+                indicatorColor: colors.accent,
+                dividerColor: colors.divider,
+                tabs: const [
+                  Tab(text: '主题'),
+                  Tab(text: '回复'),
+                ],
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: [
+                    for (final replies in [false, true])
+                      _MemberActivity(username: username, replies: replies),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MemberActivity extends ConsumerStatefulWidget {
+  const _MemberActivity({required this.username, required this.replies});
+  final String username;
+  final bool replies;
+
+  @override
+  ConsumerState<_MemberActivity> createState() => _MemberActivityState();
+}
+
+class _MemberActivityState extends ConsumerState<_MemberActivity>
+    with AutomaticKeepAliveClientMixin {
+  int _pages = 1;
+  @override
+  bool get wantKeepAlive => true;
+
+  MemberActivityQuery _query(int page) =>
+      (username: widget.username, replies: widget.replies, page: page);
+
+  Future<void> _refresh() async {
+    for (var page = 2; page <= _pages; page++) {
+      ref.invalidate(memberActivityProvider(_query(page)));
+    }
+    setState(() => _pages = 1);
+    await Future.wait<Object?>([
+      ref.refresh(memberProvider(widget.username).future),
+      ref.refresh(memberActivityProvider(_query(1)).future),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final blocked = ref.watch(blockedUsersProvider);
+    final rows = <V2Topic>[];
+    // Do not deduplicate replies by topic: one person can reply several
+    // times to the same discussion. The link's fragment is the total reply
+    // count on V2EX, not the floor of the member's own comment.
+    final ids = <int>{};
+    var current = 1;
+    var result = ref.watch(memberActivityProvider(_query(current)));
+    while (result.hasValue) {
+      final page = result.requireValue;
+      rows.addAll(
+        BlockedContent.topics(
+          blocked,
+          page.topics,
+        ).where((row) => widget.replies || ids.add(row.id)),
+      );
+      if (current == _pages ||
+          !page.pagination.hasMore ||
+          result.isLoading ||
+          result.hasError) {
+        break;
+      }
+      result = ref.watch(memberActivityProvider(_query(++current)));
+    }
+    final label = widget.replies ? '回复' : '主题';
     final colors = context.colors;
-    final topics = profile.recentTopics;
+    Widget footer() {
+      if (result.isLoading) return const CircularProgressIndicator.adaptive();
+      final error = result.error;
+      if (error is AuthFailure || error is NotFoundFailure) {
+        return Text(
+          '当前无法查看该用户的$label',
+          style: context.text.bodySmall.copyWith(color: colors.textSecondary),
+        );
+      }
+      if (result.hasError) {
+        return TextButton(
+          onPressed: () =>
+              ref.invalidate(memberActivityProvider(_query(current))),
+          child: const Text('加载失败，点击重试'),
+        );
+      }
+      if (result.value?.pagination.hasMore == true) {
+        return TextButton(
+          onPressed: () => setState(() => _pages = current + 1),
+          child: const Text('加载更多'),
+        );
+      }
+      if (rows.isEmpty) {
+        return Text(
+          '暂无公开$label',
+          style: context.text.bodySmall.copyWith(color: colors.textSecondary),
+        );
+      }
+      return const SizedBox.shrink();
+    }
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        Mv2Spacing.pageNarrow,
-        Mv2Spacing.x3,
-        Mv2Spacing.pageNarrow,
-        Mv2PageScaffold.bottomContentInset(context),
+    return Mv2Refreshable(
+      onRefresh: _refresh,
+      child: ListView.separated(
+        key: PageStorageKey(_query(1)),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          Mv2PageScaffold.bottomContentInset(context),
+        ),
+        itemCount: rows.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          if (index == rows.length) {
+            return Padding(
+              padding: EdgeInsets.only(top: rows.isEmpty ? 52 : 4),
+              child: Center(child: footer()),
+            );
+          }
+          final row = rows[index];
+          final excerpt = row.excerpt;
+          return Mv2Surface(
+            shadowed: false,
+            borderRadius: Mv2Radius.allMd,
+            padding: const EdgeInsets.all(16),
+            onTap: () => openTopic(
+              context,
+              row.id,
+              initialTitle: row.title,
+              source: 'member',
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [
+                    if (row.node.key != 'unknown') row.node.name,
+                    if (row.createdAtLabel.isNotEmpty) row.createdAtLabel,
+                    if (!widget.replies) '${row.replyCount} 条回复',
+                  ].join('  ·  '),
+                  style: context.text.metadata.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                if (widget.replies) ...[
+                  Text(
+                    excerpt == null || excerpt.isEmpty ? '查看原回复' : excerpt,
+                    maxLines: 5,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.body.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '回复于「${row.title}」',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ] else
+                  Text(
+                    row.title,
+                    style: context.text.itemTitle.copyWith(
+                      color: colors.textPrimary,
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
-      children: <Widget>[
-        _MemberHeaderCard(profile: profile),
-        if (topics.isNotEmpty) ...<Widget>[
-          const SizedBox(height: Mv2Spacing.x5),
-          Text(
-            '最近主题',
-            style: context.text.sectionTitle.copyWith(
-              color: colors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: Mv2Spacing.x3),
-          for (var i = 0; i < topics.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(height: Mv2Spacing.x3),
-            TopicItem(
-              topic: topics[i],
-              onTap: () => openTopic(
-                context,
-                topics[i].id,
-                initialTitle: topics[i].title,
-                source: 'member',
-              ),
-            ),
-          ],
-        ],
-      ],
     );
   }
 }
@@ -153,6 +332,7 @@ class _MemberHeaderCard extends StatelessWidget {
     ];
 
     return Mv2Surface(
+      shadowed: false,
       padding: const EdgeInsets.all(Mv2Spacing.x4),
       child: Column(
         children: <Widget>[

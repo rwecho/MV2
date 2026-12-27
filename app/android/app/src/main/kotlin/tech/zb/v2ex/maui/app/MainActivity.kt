@@ -58,8 +58,14 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mv2/native")
             .setMethodCallHandler { call, result ->
-                if (call.method == "proPurchaseProof") readProPurchaseProof(result)
-                else result.notImplemented()
+                when (call.method) {
+                    "proPurchaseProof" -> readProPurchaseProof(result)
+                    "feedbackDevice" -> result.success(mapOf(
+                        "system" to "Android ${Build.VERSION.RELEASE}",
+                        "model" to Build.MODEL
+                    ))
+                    else -> result.notImplemented()
+                }
             }
         // Google OAuth 在应用内 WebView 完成后会话 cookie（PB3_SESSION，
         // HttpOnly）只存在于系统 WebView 的 CookieManager，JS 读不到。

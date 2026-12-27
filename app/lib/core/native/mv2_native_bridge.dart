@@ -17,6 +17,19 @@ class Mv2NativeBridge {
   /// Injectable so widget-bridge tests can substitute a fake messenger.
   final MethodChannel channel;
 
+  /// Only the OS release and hardware model, no user-defined device name or IDs.
+  Future<({String system, String model})> feedbackDevice() async {
+    final data = await channel.invokeMapMethod<String, String>(
+      'feedbackDevice',
+    );
+    final system = data?['system']?.trim() ?? '';
+    final model = data?['model']?.trim() ?? '';
+    if (system.isEmpty || model.isEmpty) {
+      throw StateError('设备信息不完整');
+    }
+    return (system: system, model: model);
+  }
+
   /// Publishes the widget payload to the shared App Group container.
   Future<void> setWidgetSnapshot(Mv2WidgetSnapshot snapshot) =>
       _invoke('setWidgetSnapshot', snapshot.toJson());

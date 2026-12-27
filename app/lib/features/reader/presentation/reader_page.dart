@@ -173,10 +173,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     try {
       final source = await ref.read(readabilitySourceProvider.future);
       if (!mounted) return;
-      article = await ReaderExtractor(
-        controller,
-        source,
-      ).extract(url);
+      article = await ReaderExtractor(controller, source).extract(url);
     } catch (error, stackTrace) {
       debugPrint('MV2: reader extraction failed: $error\n$stackTrace');
       article = null;
@@ -287,7 +284,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
           // the sheet never offers 外部浏览器, so a browser setting chosen in
           // settings is only overwritten by a deliberate in-reader choice).
           unawaited(
-            ref.read(settingsProvider.notifier).setOpenLinkMode(
+            ref
+                .read(settingsProvider.notifier)
+                .setOpenLinkMode(
                   mode == ReaderMode.original
                       ? Mv2LinkOpenMode.original
                       : Mv2LinkOpenMode.reader,
@@ -325,11 +324,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
 
   String get _failureDescription {
     if (!_hasUrl) return '链接无效，无法打开。';
-    final error = _webError;
-    if (error is WebResourceError && error.description.trim().isNotEmpty) {
-      return '网页加载失败：${error.description.trim()}';
-    }
-    return '网页加载失败，请检查网络后重试，或用浏览器打开。';
+    return '请检查网络后重试，或用浏览器打开。';
   }
 
   @override
@@ -516,7 +511,9 @@ class _ReaderBody extends StatelessWidget {
             const SizedBox(height: Mv2Spacing.x2),
             Text(
               meta,
-              style: context.text.metadata.copyWith(color: colors.textSecondary),
+              style: context.text.metadata.copyWith(
+                color: colors.textSecondary,
+              ),
             ),
             const SizedBox(height: Mv2Spacing.x3),
             Container(height: 1, color: colors.divider),

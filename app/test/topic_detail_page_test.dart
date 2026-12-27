@@ -7,6 +7,7 @@ import 'package:mv2/core/data/v2ex_api.dart';
 import 'package:mv2/core/data/v2ex_providers.dart';
 import 'package:mv2/design_system/theme/mv2_theme.dart';
 import 'package:mv2/features/topic/application/topic_providers.dart';
+import 'package:mv2/features/library/application/reading_progress.dart';
 import 'package:mv2/features/topic/presentation/topic_detail_page.dart';
 import 'package:mv2/shared/models/models.dart';
 import 'package:mv2/shared/models/topic_detail.dart';
@@ -212,6 +213,22 @@ void main() {
     );
     expect(toolbarTitle, findsOneWidget);
     expect(tester.getSize(toolbarTitle).width, greaterThan(140));
+    final bar = tester
+        .widget<AdaptiveScaffold>(find.byType(AdaptiveScaffold))
+        .appBar!;
+    expect(bar.actions!.single.effectiveLabel, '更多');
+    bar.actions!.single.onPressed();
+    await tester.pumpAndSettle();
+    expect(find.text('更多操作'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.textContaining('收藏'),
+      ),
+      findsOneWidget,
+    );
+    Navigator.pop(tester.element(find.byType(BottomSheet)));
+    await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byType(AppBar),
@@ -657,6 +674,14 @@ void main() {
         .controller!;
     expect(controller.offset, greaterThan(0));
     expect(find.text('@member30'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(container.read(readingProgressProvider)[1]?.floor, 30);
+    await tester.drag(find.byType(ListView).first, const Offset(0, 520));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(readingProgressProvider)[1]?.floor,
+      inInclusiveRange(1, 29),
+    );
   });
 
   group('mv2ReplyFloorPrefill', () {

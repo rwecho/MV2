@@ -315,9 +315,10 @@ class PublishController extends Notifier<PublishState> {
       if (!result.success) {
         state = state.copyWith(
           submitting: false,
-          problems: result.errors.isEmpty
-              ? const <String>['发布失败，请稍后重试。']
-              : result.errors,
+          problems: userValidationMessages(
+            result.errors,
+            fallback: '发布失败，请稍后重试。',
+          ),
         );
         _trackSubmit(slug: slug, content: current.content, result: 'failed');
         return false;
@@ -464,13 +465,12 @@ List<RecentPublishNode> decodeRecentPublishNodes(String? raw) {
   }
 }
 
-final recentPublishNodesProvider =
-    FutureProvider<List<RecentPublishNode>>((ref) async {
-      final prefs = await SharedPreferences.getInstance();
-      return decodeRecentPublishNodes(
-        prefs.getString(_recentPublishNodesKey),
-      );
-    });
+final recentPublishNodesProvider = FutureProvider<List<RecentPublishNode>>((
+  ref,
+) async {
+  final prefs = await SharedPreferences.getInstance();
+  return decodeRecentPublishNodes(prefs.getString(_recentPublishNodesKey));
+});
 
 /// Records a node as just-used (front of the list, deduped, bounded).
 Future<void> recordRecentPublishNode(

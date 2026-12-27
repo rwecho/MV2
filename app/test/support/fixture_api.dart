@@ -98,7 +98,10 @@ class FixtureV2exApi implements V2exApi {
   }
 
   @override
-  Future<List<V2Topic>> feed(HomeTab tab, {PacePriority priority = PacePriority.userRead}) async {
+  Future<List<V2Topic>> feed(
+    HomeTab tab, {
+    PacePriority priority = PacePriority.userRead,
+  }) async {
     // The aggregator is not a topic list; `HomeFeedPage` routes it to [xna].
     if (tab.isAggregator) return const <V2Topic>[];
     final topics = FeedParser.parseTopicList(await _load(_home));
@@ -133,6 +136,14 @@ class FixtureV2exApi implements V2exApi {
   }
 
   @override
+  Future<({List<V2Topic> topics, V2Pagination pagination})> recent(
+    int page,
+  ) async => (
+    topics: const <V2Topic>[],
+    pagination: V2Pagination(current: page, maximum: page),
+  );
+
+  @override
   Future<V2NodePage> nodePage(String nodeName, {int page = 1}) async {
     final html = await _load(_node);
     return NodeParser.parseNodePage(html, nodeName: nodeName);
@@ -156,10 +167,7 @@ class FixtureV2exApi implements V2exApi {
     required String password,
     required String captcha,
   }) async {
-    return const V2LoginResult(
-      success: false,
-      errors: <String>['测试数据源无法登录。'],
-    );
+    return const V2LoginResult(success: false, errors: <String>['测试数据源无法登录。']);
   }
 
   @override

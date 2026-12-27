@@ -209,4 +209,16 @@ void main() {
       expect(prefs.getBool('mv2.pro.entitled'), isFalse);
     },
   );
+
+  test(
+    'simultaneous restores share a single reconciliation after empty receipt',
+    () async {
+      final container = await _boot(_ExternalRedemptionBackend());
+      final controller = container.read(proControllerProvider.notifier);
+      final first = controller.restore();
+      expect(identical(controller.restore(), first), isTrue);
+      expect(await first, isTrue);
+      expect(container.read(isProProvider), isTrue);
+    },
+  );
 }

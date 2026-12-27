@@ -189,7 +189,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(find.text('数据解析失败，页面结构可能已变更。'), findsOneWidget);
+    expect(find.text('暂时无法加载内容，请稍后重试。'), findsOneWidget);
     expect(find.text('加载失败'), findsOneWidget);
   });
 }

@@ -4,7 +4,7 @@ import 'package:mv2/design_system/theme/mv2_theme.dart';
 import 'package:mv2/features/reader/presentation/reader_failure_view.dart';
 
 /// The reader's hard-failure surface is WebView-free, so it can be pumped
-/// here: a page that never loaded shows 无法提取正文 with a browser escape.
+/// here: a page that never loaded shows 网页加载失败 with a browser escape.
 void main() {
   testWidgets('failure view shows the error state and opens externally', (
     tester,
@@ -23,7 +23,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('无法提取正文'), findsOneWidget);
+    expect(find.text('网页加载失败'), findsOneWidget);
     expect(find.text('网页加载失败，请检查网络后重试。'), findsOneWidget);
 
     await tester.tap(find.text('用浏览器打开'));

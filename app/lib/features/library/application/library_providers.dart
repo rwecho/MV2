@@ -4,6 +4,7 @@ import '../../../core/data/v2ex_providers.dart';
 import '../../../core/storage/cache_database.dart';
 import '../../../shared/models/models.dart';
 import '../domain/library_mappers.dart';
+import 'reading_progress.dart';
 
 /// Local-only 稍后阅读 list, newest save first.
 final readLaterProvider = FutureProvider<List<V2Topic>>((ref) async {
@@ -75,11 +76,13 @@ class LibraryController {
 
   Future<void> removeHistory(int topicId) async {
     await _database.historyRemove(topicId);
+    await _ref.read(readingProgressProvider.notifier).forget(topicId);
     _ref.invalidate(historyProvider);
   }
 
   Future<void> clearHistory() async {
     await _database.historyClear();
+    await _ref.read(readingProgressProvider.notifier).forget();
     _ref.invalidate(historyProvider);
   }
 }

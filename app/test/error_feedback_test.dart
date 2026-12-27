@@ -6,6 +6,21 @@ import 'package:mv2/ui/components/mv2_error_feedback.dart';
 import 'package:mv2/ui/components/mv2_refreshable.dart';
 
 void main() {
+  test('validations keep useful hints and omit raw diagnostic detail', () {
+    expect(
+      userValidationMessages([
+        '主题标题不能为空',
+        'HTTP 500 服务器异常',
+        '{"error":"上传失败"}',
+        'SocketException: 连接失败',
+      ], fallback: '请重试。'),
+      ['主题标题不能为空'],
+    );
+    expect(userValidationMessages(['server failure'], fallback: '请重试。'), [
+      '请重试。',
+    ]);
+  });
+
   group('mv2DescribeError', () {
     test('prefers the Failure message', () {
       expect(mv2DescribeError(const NetworkFailure()), '网络连接失败，请检查网络后重试。');

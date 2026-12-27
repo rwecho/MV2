@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mv2/design_system/theme/mv2_theme.dart';
 import 'package:mv2/features/composer/presentation/publish_topic_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'support/test_container.dart';
+
 import 'package:mv2/core/data/v2ex_providers.dart';
 
 void main() {
@@ -35,9 +37,9 @@ void main() {
     expect(find.text('发布'), findsOneWidget);
     // `/new` fixture preselects 程序员.
     expect(find.text('程序员'), findsOneWidget);
-    expect(find.text('/go/programmer'), findsOneWidget);
+    expect(find.text('/go/programmer'), findsNothing);
     expect(find.text('填写标题'), findsOneWidget);
-    expect(find.text('写下正文，支持 Markdown...'), findsOneWidget);
+    expect(find.text('写下正文…'), findsOneWidget);
     expect(find.text('草稿未保存'), findsOneWidget);
   });
 
@@ -63,7 +65,7 @@ void main() {
     await tester.pump();
 
     // The editor is replaced by the rendered pane.
-    expect(find.text('写下正文，支持 Markdown...'), findsNothing);
+    expect(find.text('写下正文…'), findsNothing);
     expect(find.text('编辑'), findsOneWidget);
     // `Mv2RichText` renders the strong run as its own Text span.
     expect(find.textContaining('加粗'), findsOneWidget);

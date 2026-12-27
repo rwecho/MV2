@@ -16,6 +16,7 @@ class V2LoginForm {
     required this.once,
     required this.next,
     required this.captchaPath,
+    this.onEdge = false,
   });
 
   final String usernameFieldName;
@@ -30,6 +31,9 @@ class V2LoginForm {
 
   /// Absolute URL of the captcha image (`/_captcha`).
   final String captchaPath;
+
+  /// Binds this particular form and its challenge to the site that issued it.
+  final bool onEdge;
 }
 
 /// A server-issued two-step challenge, separate from the password form.

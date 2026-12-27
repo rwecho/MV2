@@ -55,6 +55,11 @@ abstract final class TopicParser {
     final contentHtml = wrapper.htmlOf('div.cell div.topic_content');
     final replies = _parseReplies(wrapper, authorName);
 
+    final replyStats = _replyStatsLabel(wrapper);
+    final total = RegExp(
+      r'([0-9,]+)\s*(?:条回复|回复|repl(?:y|ies))',
+      caseSensitive: false,
+    ).firstMatch(replyStats ?? '')?.group(1)?.replaceAll(',', '');
     final topic = V2Topic(
       id: topicId,
       node: NodeVisuals.node(
@@ -67,7 +72,7 @@ abstract final class TopicParser {
         avatarUrl: absoluteV2exUrl(header?.attrOf('div.fr img', 'src')),
       ),
       createdAtLabel: createdText ?? '',
-      replyCount: replies.length,
+      replyCount: int.tryParse(total ?? '') ?? replies.length,
       body: contentHtml == null ? null : <String>[contentHtml],
       url: 'https://www.v2ex.com/t/$topicId',
     );
@@ -82,7 +87,7 @@ abstract final class TopicParser {
           .whereType<String>()
           .toList(growable: false),
       statsLabel: statsLabel ?? _statsLabel(favoriteAnchor),
-      replyStatsLabel: _replyStatsLabel(wrapper),
+      replyStatsLabel: replyStats,
       favorited: favoriteLabel == '取消收藏',
       thanked:
           (thankElement?.classes.contains('topic_thanked') ?? false) ||
@@ -292,7 +297,13 @@ abstract final class TopicParser {
   static String? _replyStatsLabel(Element wrapper) {
     for (final span in wrapper.querySelectorAll('div.cell span.gray')) {
       final text = cleanText(span.text);
-      if (text == null || !text.contains('回复')) continue;
+      if (text == null ||
+          !RegExp(
+            r'[0-9]\s*(?:条回复|回复|repl(?:y|ies))',
+            caseSensitive: false,
+          ).hasMatch(text)) {
+        continue;
+      }
       // The same `span.gray` also carries `• <absolute timestamp>`, which the
       // reply-count line must not include.
       return cleanText(text.split('•').first);

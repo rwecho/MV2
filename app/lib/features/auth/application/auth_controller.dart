@@ -23,6 +23,17 @@ class AuthController extends AsyncNotifier<AuthSession> {
 
   Future<void>? _refreshInFlight;
   int _authEpoch = 0;
+  // A keychain write spans multiple asynchronous calls. Never let a previous
+  // account finish writing over a later logout or a new login.
+  Future<void> _storageQueue = Future.value();
+  Future<void> _store(int epoch, Future<void> Function(AuthStore) action) {
+    final store = ref.read(authStoreProvider);
+    final next = _storageQueue.then((_) async {
+      if (epoch == _authEpoch) await action(store);
+    });
+    _storageQueue = next.catchError((Object _) {});
+    return next;
+  }
 
   @override
   Future<AuthSession> build() async {
@@ -87,9 +98,11 @@ class AuthController extends AsyncNotifier<AuthSession> {
         moneyGold: info.moneyGold,
         moneySilver: info.moneySilver,
         moneyBronze: info.moneyBronze,
-        signedInAt: DateTime.now(),
+        signedInAt: wasSignedIn
+            ? state.value?.signedInAt ?? DateTime.now()
+            : DateTime.now(),
       );
-      await ref.read(authStoreProvider).write(session);
+      await _store(epoch, (store) => store.write(session));
       if (epoch != _authEpoch) return;
       lastSignOutReason = null;
       state = AsyncData(session);
@@ -122,7 +135,7 @@ class AuthController extends AsyncNotifier<AuthSession> {
     state = const AsyncData(AuthSession.signedOut());
     await ref.read(httpClientProvider).clearCookies();
     if (epoch != _authEpoch) return;
-    await ref.read(authStoreProvider).clear();
+    await _store(epoch, (store) => store.clear());
     if (epoch != _authEpoch) return;
     // The rotated `once` belongs to the old session; never reuse it.
     ref.read(sessionOnceProvider.notifier).reset();

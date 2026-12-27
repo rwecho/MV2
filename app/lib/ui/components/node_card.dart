@@ -10,7 +10,7 @@ import '../primitives/mv2_chips.dart';
 
 /// Node card for `designs/04-nodes-explore.png`.
 ///
-/// Identity-first: tile, name, topic count, description, tags.
+/// Identity-first: tile, name, topic count, description.
 class NodeCard extends StatelessWidget {
   const NodeCard({super.key, required this.node, this.onTap});
 
@@ -76,16 +76,6 @@ class NodeCard extends StatelessWidget {
                       color: colors.textSecondary,
                       height: 1.5,
                     ),
-                  ),
-                ],
-                if (node.tags.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: Mv2Spacing.x2),
-                  Wrap(
-                    spacing: Mv2Spacing.x2,
-                    runSpacing: Mv2Spacing.x1,
-                    children: <Widget>[
-                      for (final tag in node.tags) Mv2TagChip(label: tag),
-                    ],
                   ),
                 ],
               ],

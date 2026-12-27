@@ -39,7 +39,6 @@ class ProfilePage extends ConsumerWidget {
     return Mv2PageScaffold(
       header: Mv2PageHeader(
         title: '我的',
-        subtitle: 'Wake Up to V2EX',
         actions: <Widget>[
           Mv2IconButton(
             icon: Icons.settings_outlined,
@@ -74,44 +73,6 @@ class ProfilePage extends ConsumerWidget {
                     ? const _LoginCard()
                     : _ProfileCard(profile: data),
               ),
-
-            // ------------------------------------------------------- support
-            // 赞助榜 + 推广入口（给个好评/兑换码/分享给朋友）：支持这个 App
-            // 的方式收进同一组（镜像设置页设置分组的样式，不带分组徽章）。
-            // 商店专属的两项在桌面/Web/鸿蒙没有意义，只在 iOS/Android 显示。
-            Mv2SettingsGroup(
-              children: <Widget>[
-                // Store purchases are independent of the V2EX account.
-                Mv2SettingsRow(
-                  label: 'MV2 Pro 永久版',
-                  icon: Icons.workspace_premium_outlined,
-                  onTap: () => context.push('/pro?source=profile'),
-                ),
-                Mv2SettingsRow(
-                  label: '赞助榜',
-                  icon: Icons.volunteer_activism_outlined,
-                  onTap: () => context.push('/honors?source=profile'),
-                ),
-                if (AppPromotion.onStorePlatform) ...<Widget>[
-                  Mv2SettingsRow(
-                    label: '给个好评',
-                    icon: Icons.thumb_up_outlined,
-                    onTap: () => AppPromotion.requestReview(context),
-                  ),
-                  Mv2SettingsRow(
-                    label: '兑换码',
-                    icon: Icons.redeem_outlined,
-                    onTap: () => AppPromotion.openRedeem(context),
-                  ),
-                ],
-                Mv2SettingsRow(
-                  label: '分享给朋友',
-                  icon: Icons.share_outlined,
-                  onTap: () => AppPromotion.shareApp(context),
-                  showDivider: false,
-                ),
-              ],
-            ),
 
             // ------------------------------------------------------- content
             Mv2SettingsGroup(
@@ -153,11 +114,6 @@ class ProfilePage extends ConsumerWidget {
                 // Design addition (no mockup): only meaningful while signed in.
                 if (signedIn) const _DailyCheckInRow(),
                 Mv2SettingsRow(
-                  label: '屏蔽用户',
-                  icon: Icons.person_off_outlined,
-                  onTap: () => context.push('/blocked-users'),
-                ),
-                Mv2SettingsRow(
                   label: '我的节点',
                   icon: Icons.tag_rounded,
                   onTap: () => context.push('/my/nodes'),
@@ -166,41 +122,42 @@ class ProfilePage extends ConsumerWidget {
               ],
             ),
 
-            // ------------------------------------------------------------ app
             Mv2SettingsGroup(
-              badge: 'App',
+              badge: '支持 MV2',
               children: <Widget>[
+                // Store purchases are independent of the V2EX account.
                 Mv2SettingsRow(
-                  label: '外观',
-                  icon: Icons.palette_outlined,
-                  onTap: () => context.push('/settings'),
+                  label: 'MV2 Pro 永久版',
+                  icon: Icons.workspace_premium_outlined,
+                  onTap: () => context.push('/pro?source=profile'),
                 ),
                 Mv2SettingsRow(
-                  label: '阅读设置',
-                  icon: Icons.text_fields_rounded,
-                  onTap: () => context.push('/settings'),
+                  label: '赞助榜',
+                  icon: Icons.volunteer_activism_outlined,
+                  onTap: () => context.push('/honors?source=profile'),
                 ),
+                if (AppPromotion.onStorePlatform) ...<Widget>[
+                  Mv2SettingsRow(
+                    label: '兑换码',
+                    icon: Icons.redeem_outlined,
+                    onTap: () => AppPromotion.openRedeem(context),
+                  ),
+                ],
                 Mv2SettingsRow(
-                  label: '通知',
-                  icon: Icons.notifications_none_rounded,
-                  onTap: () => context.push('/notifications'),
+                  label: '分享给朋友',
+                  icon: Icons.share_outlined,
+                  onTap: () => AppPromotion.shareApp(context),
+                  showDivider: false,
                 ),
-                Mv2SettingsRow(
-                  label: '数据与隐私',
-                  icon: Icons.verified_user_outlined,
-                  onTap: () => context.push('/settings'),
-                ),
-                Mv2SettingsRow(
-                  label: '关于 MV2',
-                  icon: Icons.info_outline_rounded,
-                  onTap: () => context.push('/about'),
-                  showDivider: signedIn,
-                ),
-                // Design addition (no mockup): destructive, signed in only.
-                if (signedIn)
-                  _LogoutRow(onTap: () => _confirmSignOut(context, ref)),
               ],
             ),
+
+            if (signedIn)
+              Mv2SettingsGroup(
+                children: [
+                  _LogoutRow(onTap: () => _confirmSignOut(context, ref)),
+                ],
+              ),
           ],
         ),
       ),
@@ -284,7 +241,7 @@ class _DailyCheckInRow extends ConsumerWidget {
   }
 }
 
-/// 退出登录 row (App group, signed in only).
+/// 退出登录 (signed in only).
 ///
 /// Design addition: [Mv2SettingsRow] has no label-colour hook, so this mirrors
 /// its exact metrics/tokens while tinting the label and icon with

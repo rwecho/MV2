@@ -49,7 +49,6 @@ class _NodesPageState extends ConsumerState<NodesPage> {
     return Mv2PageScaffold(
       header: Mv2PageHeader(
         title: '节点',
-        subtitle: '发现感兴趣的内容社区',
         actions: <Widget>[
           // Same destination as the search field below: the 全部节点 page owns
           // the actual filter field (it autofocuses on arrival).

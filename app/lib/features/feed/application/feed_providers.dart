@@ -25,6 +25,7 @@ class HomeTabController extends Notifier<HomeTab> {
   /// `SharedPreferences` key holding the persisted [HomeTab.name].
   static const String storageKey = 'mv2.homeTab';
 
+  bool _selected = false;
   SharedPreferences? _prefs;
 
   @override
@@ -37,11 +38,12 @@ class HomeTabController extends Notifier<HomeTab> {
     final prefs = _prefs ??= await SharedPreferences.getInstance();
     // The first frame may be disposed (tests, hot restart) before storage
     // answers; writing state then would throw `UnmountedRefException`.
-    if (!ref.mounted) return;
+    if (!ref.mounted || _selected) return;
     state = HomeTab.fromName(prefs.getString(storageKey)) ?? HomeTab.initial;
   }
 
   Future<void> select(HomeTab tab) async {
+    _selected = true;
     if (state == tab) return;
     state = tab;
     // 点标签与 PageView 横滑都汇到这里(单一咽喉点);_hydrate 直写 state
@@ -74,6 +76,7 @@ class FeedController extends AsyncNotifier<List<V2Topic>> {
 
   /// Dedupes revalidation across build() re-runs (e.g. a blocked-users change
   /// rebuilds without recreating the notifier).
+  int _generation = 0;
   Future<void>? _revalidating;
 
   /// When the last background revalidation finished. A cache entry served
@@ -97,10 +100,7 @@ class FeedController extends AsyncNotifier<List<V2Topic>> {
     final cached = await _safeCached();
     if (cached != null) {
       final age = DateTime.now().difference(cached.fetchedAt);
-      Mv2Analytics.logFeedCacheHit(
-        tab: tab.slug,
-        ageSec: age.inSeconds,
-      );
+      Mv2Analytics.logFeedCacheHit(tab: tab.slug, ageSec: age.inSeconds);
       unawaited(_revalidate());
       return BlockedContent.topics(blocked, cached.topics);
     }
@@ -112,23 +112,22 @@ class FeedController extends AsyncNotifier<List<V2Topic>> {
   /// Pull-to-refresh: always the network, bypassing the freshness window, so
   /// the gesture can never "do nothing" on a freshly cached tab.
   Future<void> refresh() async {
-    final stopwatch = Stopwatch()..start();
+    final generation = ++_generation;
     try {
       final topics = await ref
           .read(v2exApiProvider)
           .feed(tab, priority: PacePriority.userRead);
-      stopwatch.stop();
-      if (ref.mounted) {
+      if (ref.mounted && generation == _generation) {
         state = AsyncData(
           BlockedContent.topics(ref.read(blockedUsersProvider), topics),
         );
       }
       _queueIdlePrefetch();
     } catch (error, stack) {
-      stopwatch.stop();
-      // Surface the failure like the pre-SWR provider did (recompute error →
-      // error branch + retry), but still complete the gesture's future.
-      if (ref.mounted) state = AsyncError(error, stack);
+      // Keep the existing rows on a failed pull. The indicator shows the error.
+      if (ref.mounted && generation == _generation && !state.hasValue) {
+        state = AsyncError(error, stack);
+      }
       rethrow;
     }
   }
@@ -139,10 +138,10 @@ class FeedController extends AsyncNotifier<List<V2Topic>> {
     final inFlight = _revalidating;
     if (inFlight != null) return inFlight;
     final last = _lastRevalidateAt;
-    if (last != null &&
-        DateTime.now().difference(last) <= CacheTtl.feedFresh) {
+    if (last != null && DateTime.now().difference(last) <= CacheTtl.feedFresh) {
       return Future<void>.value();
     }
+    final generation = _generation;
     return _revalidating = () async {
       final stopwatch = Stopwatch()..start();
       var ok = false;
@@ -151,7 +150,7 @@ class FeedController extends AsyncNotifier<List<V2Topic>> {
             .read(v2exApiProvider)
             .feed(tab, priority: PacePriority.backgroundRead);
         ok = true;
-        if (ref.mounted) {
+        if (ref.mounted && generation == _generation) {
           state = AsyncData(
             BlockedContent.topics(ref.read(blockedUsersProvider), topics),
           );
@@ -184,14 +183,17 @@ class FeedController extends AsyncNotifier<List<V2Topic>> {
   }
 
   void _queueIdlePrefetch() {
-    if (_prefetchQueued) return;
+    if (!ref.mounted || _prefetchQueued) return;
     _prefetchQueued = true;
     unawaited(prefetchNeighborFeeds(ref, tab));
   }
 }
 
-final feedProvider = AsyncNotifierProvider.family<FeedController, List<V2Topic>,
-    HomeTab>(FeedController.new, retry: mv2Retry);
+final feedProvider =
+    AsyncNotifierProvider.family<FeedController, List<V2Topic>, HomeTab>(
+      FeedController.new,
+      retry: mv2Retry,
+    );
 
 /// VXNA aggregator entries (`/xna`).
 final xnaFeedProvider = FutureProvider<List<V2XnaEntry>>((ref) {

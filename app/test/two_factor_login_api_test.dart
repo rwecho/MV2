@@ -53,6 +53,56 @@ class Client extends Mv2HttpClient {
 }
 
 void main() {
+  test(
+    'official edge redirect keeps the form, captcha and submit together',
+    () async {
+      final client = Client()
+        ..answers.addAll([
+          response(302, location: 'https://edge.v2ex.com/signin'),
+          response(
+            200,
+            body: '''
+        <form action="/signin"><input type="text" name="u">
+        <input type="password" name="p"><input type="text" name="c">
+        <input type="hidden" name="once" value="test">
+        <img id="captcha-image" src="/_captcha"></form>''',
+          ),
+          response(302, location: 'https://www.v2ex.com/2fa'),
+          response(200, body: challenge('test')),
+        ]);
+      final api = RemoteV2exApi(client);
+      final form = (await api.loginForm())!;
+      expect(form.captchaPath, 'https://edge.v2ex.com/_captcha');
+      final result = await api.login(
+        form: form,
+        username: 'fixture',
+        password: 'fixture',
+        captcha: 'fixture',
+      );
+      expect(client.posts.single.path, 'https://edge.v2ex.com/signin');
+      expect(client.posts.single.referer, client.posts.single.path);
+      expect(result.twoFactor, isTrue);
+      expect(
+        result.challenge!.path,
+        'https://www.v2ex.com/2fa?next=/mission/daily',
+      );
+    },
+  );
+
+  test('ignores untrusted login redirects', () async {
+    for (final location in [
+      'http://edge.v2ex.com/signin',
+      'https://edge.v2ex.com.example.org/signin',
+      'https://edge.v2ex.com:444/signin',
+      'https://edge.v2ex.com/other',
+    ]) {
+      final client = Client()..answers.add(response(302, location: location));
+      expect(await RemoteV2exApi(client).loginForm(), isNull);
+      expect(client.gets, hasLength(1));
+      expect(client.posts, isEmpty);
+    }
+  });
+
   const passwordForm = V2LoginForm(
     usernameFieldName: 'user',
     passwordFieldName: 'password',

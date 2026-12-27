@@ -49,7 +49,9 @@ const String _kEntitledKey = 'mv2.pro.entitled';
 class ProController extends AsyncNotifier<ProState> {
   ProBackend? _backendOverride;
   late final ProBackend _productionBackend = RevenueCatProBackend();
-  bool _refreshing = false;
+  Future<bool>? _refreshing;
+  Future<bool>? _restoring;
+  static const _storeTimeout = Duration(seconds: 20);
 
   /// 测试注入假后端用；生产代码不要调用。
   // coverage:ignore-start
@@ -93,23 +95,25 @@ class ProController extends AsyncNotifier<ProState> {
   }
 
   /// Refreshes an external redemption without clearing the visible state.
-  Future<bool> refreshEntitlement() async {
-    if (_refreshing) return state.value?.entitled ?? false;
-    _refreshing = true;
+  Future<bool> refreshEntitlement() =>
+      _restoring ??
+      (_refreshing ??= _refresh().whenComplete(() => _refreshing = null));
+
+  Future<bool> _refresh() async {
     try {
-      await future;
+      await future.timeout(_storeTimeout);
       final store = backend;
       if (!store.isConfigured) return false;
-      await store.ensureReady();
+      await store.ensureReady().timeout(_storeTimeout);
       final entitled = store is ProPurchaseSynchronizer
-          ? await (store as ProPurchaseSynchronizer).syncEntitlement()
-          : await store.checkEntitlement();
+          ? await (store as ProPurchaseSynchronizer).syncEntitlement().timeout(
+              _storeTimeout,
+            )
+          : await store.checkEntitlement().timeout(_storeTimeout);
       await _setEntitled(entitled);
       return entitled;
     } on Exception {
       return state.value?.entitled ?? false;
-    } finally {
-      _refreshing = false;
     }
   }
 
@@ -121,8 +125,8 @@ class ProController extends AsyncNotifier<ProState> {
       return ProPurchaseOutcome.error;
     }
     try {
-      await future;
-      await backend.ensureReady();
+      await future.timeout(_storeTimeout);
+      await backend.ensureReady().timeout(_storeTimeout);
     } on Exception {
       Mv2Analytics.logPurchaseResult(result: 'error');
       return ProPurchaseOutcome.error;
@@ -144,15 +148,22 @@ class ProController extends AsyncNotifier<ProState> {
   }
 
   /// 恢复购买（换机/重装后找回永久权益）。
-  Future<bool> restore() async {
+  Future<bool> restore() =>
+      _restoring ??= _restore().whenComplete(() => _restoring = null);
+
+  Future<bool> _restore() async {
+    // Resume and redemption can arrive in the same frame. Finish the
+    // background sync first so it cannot overwrite a successful restore.
+    final pending = _refreshing;
+    if (pending != null) await pending;
     final backend = this.backend;
     if (!backend.isConfigured) {
       Mv2Analytics.logRestoreResult(result: 'error');
       return false;
     }
     try {
-      await future;
-      await backend.ensureReady();
+      await future.timeout(_storeTimeout);
+      await backend.ensureReady().timeout(_storeTimeout);
     } on Exception catch (error) {
       state = AsyncData(
         (state.value ?? const ProState()).copyWith(
@@ -164,7 +175,14 @@ class ProController extends AsyncNotifier<ProState> {
     }
 
     try {
-      final entitled = await backend.restore();
+      var entitled = await backend.restore().timeout(_storeTimeout);
+      if (!entitled && backend is ProPurchaseSynchronizer) {
+        // A fresh redemption can be missing in restorePurchases. Reconcile
+        // once with the store and re-read the invalidated RevenueCat cache.
+        entitled = await (backend as ProPurchaseSynchronizer)
+            .syncEntitlement()
+            .timeout(_storeTimeout);
+      }
       await _setEntitled(entitled);
       Mv2Analytics.logRestoreResult(
         result: entitled ? 'success' : 'no_entitlement',
@@ -198,12 +216,13 @@ class ProController extends AsyncNotifier<ProState> {
 }
 
 String _storeError(Exception error) {
+  if (error is TimeoutException) return '商店响应超时，稍后请重试恢复购买，无需再次付款。';
   if (error is PlatformException) {
     switch (PurchasesErrorHelper.getErrorCode(error)) {
       case PurchasesErrorCode.purchaseNotAllowedError:
         return '此设备或商店账号暂时无法购买，请检查商店登录状态及购买权限。';
       case PurchasesErrorCode.configurationError:
-        return '暂时无法获取商店商品，可能是商品配置或当前测试环境尚未就绪。';
+        return '商品暂不可用，请稍后重试。';
       case PurchasesErrorCode.storeProblemError:
         return '应用商店暂时无法处理请求，请检查商店账号或稍后重试。';
       default:

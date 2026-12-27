@@ -23,6 +23,7 @@ import '../parser/html_dom.dart';
 import '../parser/login_parser.dart';
 import '../parser/member_parser.dart';
 import '../parser/node_parser.dart';
+import '../parser/pagination_parser.dart';
 import '../parser/notification_parser.dart';
 import '../parser/publish_parser.dart';
 import '../parser/search_parser.dart';
@@ -60,6 +61,9 @@ abstract interface class V2exApi {
   Future<List<V2XnaEntry>> xna();
   Future<V2TopicDetail> topicDetail(int topicId, {int page});
   Future<V2NodePage> nodePage(String nodeName, {int page});
+
+  /// Site-wide chronological list. Category tabs do not expose page numbers.
+  Future<({List<V2Topic> topics, V2Pagination pagination})> recent(int page);
   Future<List<V2Node>> nodes();
 
   /// Signed-in notification feed (`/notifications`). Anonymous sessions get
@@ -418,6 +422,25 @@ class RemoteV2exApi implements V2exApi {
   }
 
   @override
+  Future<({List<V2Topic> topics, V2Pagination pagination})> recent(
+    int page,
+  ) async {
+    final html = await _getHtml(
+      '${V2exEndpoints.recent}?p=$page',
+      referer: '${V2exEndpoints.baseUrl}/recent',
+      rejectRedirect: true,
+    );
+    final root = parseHtmlDocument(html).body;
+    if (root == null || root.querySelector('div.cell.item') == null) {
+      throw const ParseFailure('近期主题暂时无法加载');
+    }
+    return (
+      topics: FeedParser.parseTopicList(html),
+      pagination: parsePagination(root),
+    );
+  }
+
+  @override
   Future<V2NodePage> nodePage(String nodeName, {int page = 1}) async {
     final body = await _getHtml(
       V2exEndpoints.nodeTopics(nodeName, page: page),
@@ -644,21 +667,31 @@ class RemoteV2exApi implements V2exApi {
 
   @override
   Future<V2LoginForm?> loginForm() async {
-    final result = await _client.get(
+    var result = await _client.get(
       V2exEndpoints.signInWithNext,
       referer: '${V2exEndpoints.baseUrl}/',
     );
+    var onEdge = false;
     if (result.isRedirect) {
-      // `/signin/cooldown` is an IP throttle (verified live after repeated
-      // failed attempts) — not "already signed in". Reporting it as a missing
-      // form made the page blame a markup change.
+      final target = Uri.tryParse(result.location ?? '');
+      if (target != null &&
+          V2exEndpoints.isLoginOrigin(target) &&
+          target.origin == V2exEndpoints.edgeOrigin &&
+          target.path == V2exEndpoints.signIn) {
+        onEdge = true;
+        result = await _client.get(
+          target.toString(),
+          referer: '${V2exEndpoints.baseUrl}/',
+        );
+      }
+    }
+    if (result.isRedirect) {
       if (result.location?.contains(V2exEndpoints.signInCooldown) ?? false) {
         throw const RateLimitFailure(message: '登录尝试过于频繁，V2EX 暂时限制了登录，请稍后再试。');
       }
-      // An already-authenticated session is redirected away from `/signin`.
       return null;
     }
-    return LoginFormParser.parse(result.body);
+    return LoginFormParser.parse(result.body, onEdge: onEdge);
   }
 
   @override
@@ -668,9 +701,13 @@ class RemoteV2exApi implements V2exApi {
       ..write(separator)
       ..write('now=${DateTime.now().millisecondsSinceEpoch}');
     if (once != null && once.isNotEmpty) buffer.write('&once=$once');
+    final origin =
+        Uri.parse(captchaPath).host == Uri.parse(V2exEndpoints.edgeOrigin).host
+        ? V2exEndpoints.edgeOrigin
+        : V2exEndpoints.baseUrl;
     return _client.getBytes(
       buffer.toString(),
-      referer: '${V2exEndpoints.baseUrl}${V2exEndpoints.signIn}',
+      referer: '$origin${V2exEndpoints.signIn}',
     );
   }
 
@@ -681,9 +718,11 @@ class RemoteV2exApi implements V2exApi {
     required String password,
     required String captcha,
   }) async {
+    final site = form.onEdge ? V2exEndpoints.edgeOrigin : V2exEndpoints.baseUrl;
+    final signIn = '$site${V2exEndpoints.signIn}';
     final result = await _client.postForm(
-      V2exEndpoints.signIn,
-      referer: '${V2exEndpoints.baseUrl}${V2exEndpoints.signIn}',
+      form.onEdge ? signIn : V2exEndpoints.signIn,
+      referer: signIn,
       data: <String, String>{
         form.usernameFieldName: username,
         form.passwordFieldName: password,
@@ -697,9 +736,7 @@ class RemoteV2exApi implements V2exApi {
     // page then redirects to /2fa. Resolve the session's redirect chain before
     // asking currentUser() to validate a completed sign-in.
     var page = result;
-    var pageUrl = Uri.parse(V2exEndpoints.baseUrl)
-        .resolve(V2exEndpoints.signIn);
-    final origin = pageUrl.origin;
+    var pageUrl = Uri.parse(signIn);
     for (var hop = 0; hop < 6; hop++) {
       debugPrint(
         'MV2 auth: HTTP ${page.statusCode} ${pageUrl.path}'
@@ -731,7 +768,14 @@ class RemoteV2exApi implements V2exApi {
       final location = page.location;
       if (location == null || location.isEmpty) break;
       final target = pageUrl.resolve(location);
-      if (target.origin != origin) break;
+      if (!V2exEndpoints.isLoginOrigin(target) &&
+          !(target.userInfo.isEmpty &&
+              target.host.isNotEmpty &&
+              target.scheme == pageUrl.scheme &&
+              target.host == pageUrl.host &&
+              target.port == pageUrl.port)) {
+        break;
+      }
       if (LoginFormParser.isSignInRedirect(target.toString())) {
         return V2LoginResult(
           success: false,
@@ -845,13 +889,13 @@ class RemoteV2exApi implements V2exApi {
   }
 
   /// Maps the JSON `{"error": …}` rejection to a Chinese message the user can
-  /// act on; unknown bodies fall back to the raw server text.
+  /// act on, keeping arbitrary response bodies out of the UI.
   String _describeSolanaError(HttpResult result) {
     final raw = _solanaErrorText(result.body);
-    if (raw == null) return '登录失败（HTTP ${result.statusCode}），请稍后重试。';
-    if (raw.contains('timestamp')) return '签名已过期，请重新提交（服务端校验时间戳）。';
+    if (raw == null) return '暂时无法登录，请稍后重试。';
+    if (raw.contains('timestamp')) return '签名已过期，请重新提交。';
     if (raw.contains('signature')) return '签名校验失败，请检查私钥是否正确。';
-    return '登录失败：$raw';
+    return '暂时无法登录，请稍后重试。';
   }
 
   static String? _solanaErrorText(String body) {

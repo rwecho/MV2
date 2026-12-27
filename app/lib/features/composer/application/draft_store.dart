@@ -41,6 +41,7 @@ class DraftStore {
   /// A value without [_encodedPrefix] predates the encoding (or was written by
   /// a test) and is returned as-is so existing drafts survive the upgrade.
   Future<String?> read(String key) async {
+    await _writes;
     final raw = (await _prefs()).getString(key);
     if (raw == null) return null;
     if (!raw.startsWith(_encodedPrefix)) return raw;

@@ -32,12 +32,16 @@ class _MemoryAuthStore extends AuthStore {
 
   AuthSession? session;
   Completer<void>? clearGate;
+  Completer<void>? writeGate;
 
   @override
   Future<AuthSession?> read() async => session;
 
   @override
-  Future<void> write(AuthSession value) async => session = value;
+  Future<void> write(AuthSession value) async {
+    await writeGate?.future;
+    session = value;
+  }
 
   @override
   Future<void> clear() async {
@@ -143,6 +147,14 @@ class _FakeApi implements V2exApi {
   @override
   Future<V2TopicDetail> topicDetail(int topicId, {int page = 1}) =>
       throw UnimplementedError();
+
+  @override
+  Future<({List<V2Topic> topics, V2Pagination pagination})> recent(
+    int page,
+  ) async => (
+    topics: const <V2Topic>[],
+    pagination: V2Pagination(current: page, maximum: page),
+  );
 
   @override
   Future<V2NodePage> nodePage(String nodeName, {int page = 1}) =>
@@ -383,6 +395,25 @@ void main() {
       expect(session.notifications, '3');
       expect(container.read(currentUsernameProvider), 'rwecho');
       expect(store.session?.username, 'rwecho');
+    });
+
+    test('sign out is persisted after a slow account write', () async {
+      final store = _MemoryAuthStore(_storedSession())
+        ..writeGate = Completer<void>();
+      final c = _container(
+        store: store,
+        api: _FakeApi()..account = _accountInfo(),
+      );
+      await c.read(authControllerProvider.future);
+      final controller = c.read(authControllerProvider.notifier);
+      final refreshing = controller.refreshAccount();
+      await Future<void>.delayed(Duration.zero);
+      final signingOut = controller.signOut();
+      await Future<void>.delayed(Duration.zero);
+      store.writeGate!.complete();
+      await Future.wait([refreshing, signingOut]);
+      expect(store.session, isNull);
+      expect(c.read(isSignedInProvider), isFalse);
     });
 
     test('currentUser() == null signs out as sessionExpired', () async {

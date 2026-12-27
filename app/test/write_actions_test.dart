@@ -119,6 +119,14 @@ class _FakeWriteApi implements V2exApi {
       throw UnimplementedError();
 
   @override
+  Future<({List<V2Topic> topics, V2Pagination pagination})> recent(
+    int page,
+  ) async => (
+    topics: const <V2Topic>[],
+    pagination: V2Pagination(current: page, maximum: page),
+  );
+
+  @override
   Future<V2NodePage> nodePage(String nodeName, {int page = 1}) =>
       throw UnimplementedError();
 

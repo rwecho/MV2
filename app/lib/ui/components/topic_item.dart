@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/library/application/reading_progress.dart';
+import '../../features/topic/application/open_topic.dart';
 
 import '../../design_system/effects/mv2_glass.dart';
 import '../../design_system/theme/mv2_theme.dart';
@@ -12,12 +16,12 @@ import '../primitives/mv2_chips.dart';
 
 /// Topic row used by Home feed, node feed and search results.
 ///
-/// Layout follows `designs/01-home-feed.png`: node badge + relative time,
-/// 2-line title, 2-line excerpt, then author row with reply count.
+/// Layout follows `designs/01-home-feed.png`: optional node and pin badges,
+/// 2-line title, excerpt, then author row with time and reply count.
 ///
 /// This is an MV2 product component — never replace it with a Shad `Card`
 /// (`docs/07-component-specifications.md`).
-class TopicItem extends StatelessWidget {
+class TopicItem extends ConsumerWidget {
   const TopicItem({
     super.key,
     required this.topic,
@@ -32,7 +36,18 @@ class TopicItem extends StatelessWidget {
   final bool showNodeBadge;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mark = ref.watch(
+      readingProgressProvider.select((all) => all[topic.id]),
+    );
+    final added = mark == null ? 0 : topic.replyCount - mark.count;
+    void jump(int floor) => openTopic(
+      context,
+      topic.id,
+      floor: floor,
+      initialTitle: topic.title,
+      source: 'feed',
+    );
     final colors = context.colors;
     final authorName = topic.author.username;
     final canOpenAuthor = authorName.isNotEmpty && authorName != '匿名';
@@ -52,31 +67,26 @@ class TopicItem extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              if (showNodeBadge)
-                Mv2NodeBadge(node: topic.node, onTap: onNodeTap),
-              if (topic.isPinned) ...<Widget>[
-                const SizedBox(width: Mv2Spacing.x2),
-                _PinnedBadge(),
+          if (showNodeBadge || topic.isPinned) ...[
+            Row(
+              children: [
+                if (showNodeBadge)
+                  Mv2NodeBadge(node: topic.node, onTap: onNodeTap),
+                if (showNodeBadge && topic.isPinned)
+                  const SizedBox(width: Mv2Spacing.x2),
+                if (topic.isPinned) _PinnedBadge(),
               ],
-              const Spacer(),
-              if (!topic.isPinned && topic.createdAtLabel.isNotEmpty)
-                Text(
-                  topic.createdAtLabel,
-                  style: context.text.metadata.copyWith(
-                    color: colors.textTertiary,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: Mv2Spacing.x2),
+            ),
+            const SizedBox(height: Mv2Spacing.x2),
+          ],
           Text(
             topic.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: context.text.topicTitle.copyWith(
-              color: topic.isRead ? colors.textSecondary : colors.textPrimary,
+              color: (topic.isRead || mark != null) && added <= 0
+                  ? colors.textSecondary
+                  : colors.textPrimary,
             ),
           ),
           if (showExcerpt && (topic.excerpt?.isNotEmpty ?? false)) ...<Widget>[
@@ -141,6 +151,22 @@ class TopicItem extends StatelessWidget {
               ),
             ],
           ),
+          if (mark != null && (mark.floor > 0 || added > 0))
+            Wrap(
+              spacing: 12,
+              children: [
+                if (mark.floor > 0)
+                  TextButton(
+                    onPressed: () => jump(mark.floor),
+                    child: Text('继续读 #${mark.floor}'),
+                  ),
+                if (added > 0)
+                  TextButton(
+                    onPressed: () => jump(mark.count + 1),
+                    child: Text('+$added 条新回复'),
+                  ),
+              ],
+            ),
         ],
       ),
     );

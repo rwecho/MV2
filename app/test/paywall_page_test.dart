@@ -50,7 +50,7 @@ void main() {
   ) async {
     await _pump(tester, const ProState(configured: false));
 
-    expect(find.text('商店尚未配置'), findsOneWidget);
+    expect(find.text('暂时无法购买'), findsOneWidget);
     expect(find.textContaining('赞助 ¥'), findsNothing);
   });
 
@@ -74,7 +74,9 @@ void main() {
   ) async {
     await _pump(tester, const ProState(configured: true));
 
-    expect(find.text('暂时拿不到商品信息'), findsOneWidget);
+    expect(find.text('商品暂不可用，请稍后重试。'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('恢复购买'), findsOneWidget);
     expect(find.textContaining('赞助 ¥'), findsNothing);
   });
 }

@@ -47,6 +47,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
     switch (outcome) {
       case ProPurchaseOutcome.success:
         _toast('已解锁永久版，感谢支持！');
@@ -56,7 +57,7 @@ class _PaywallPageState extends ConsumerState<PaywallPage> {
         _toast('支付确认中，商店批准后自动解锁');
         return;
       case ProPurchaseOutcome.error:
-        _toast('购买未完成；若已扣款，稍后点「恢复购买」即可找回权益');
+        _toast('购买未完成。若已扣款，请稍后点「恢复购买」。');
         return;
     }
   }
@@ -163,8 +164,8 @@ class _Body extends StatelessWidget {
       // 只有缺公钥的构建才会走到这里（本地开发 / CI）。
       return const Mv2StateView(
         kind: Mv2StateKind.error,
-        title: '商店尚未配置',
-        description: '此构建未接入应用商店，暂时无法购买。',
+        title: '暂时无法购买',
+        description: '请稍后再试，或前往「帮助与反馈」联系我们。',
       );
     }
 
@@ -175,7 +176,7 @@ class _Body extends StatelessWidget {
         children: [
           Mv2StateView(
             kind: Mv2StateKind.error,
-            description: state.errorMessage ?? '暂时拿不到商品信息',
+            description: state.errorMessage ?? '商品暂不可用，请稍后重试。',
             actionLabel: '重试',
             onAction: onRetry,
           ),
@@ -204,7 +205,8 @@ class _Body extends StatelessWidget {
           ),
           const SizedBox(height: Mv2Spacing.x2),
           Text(
-            '一次买断 · 永久有效 · 支持本机商店账号恢复',
+            '浏览、发帖和回复免费。赞助后可自愿加入赞助榜。\n'
+            '一次买断，永久有效。',
             textAlign: TextAlign.center,
             style: context.text.bodySmall.copyWith(
               color: context.colors.textSecondary,

@@ -46,9 +46,43 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('发现感兴趣的内容社区'), findsOneWidget);
+    expect(find.text('热门节点'), findsOneWidget);
+    expect(find.text('发现感兴趣的内容社区'), findsNothing);
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('profile, privacy and about keep one destination per setting', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: Mv2App()));
+    Future<void> settle() async {
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+    }
+
+    await settle();
+    await tester.tap(tab('我的'));
+    await settle();
+    expect(find.text('浏览历史'), findsOneWidget);
+    expect(find.text('关于 MV2'), findsNothing);
+    expect(find.text('阅读设置'), findsNothing);
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await settle();
+    for (final item in ['隐私政策', '数据删除', '屏蔽用户', '帮助与反馈', '关于 MV2']) {
+      expect(find.text(item), findsOneWidget);
+    }
+    expect(find.text('GitHub'), findsNothing);
+    expect(find.text('当前版本'), findsNothing);
+    await tester.ensureVisible(find.text('关于 MV2'));
+    await settle();
+    await tester.tap(find.text('关于 MV2'));
+    await settle();
+    expect(find.text('GitHub'), findsOneWidget);
+    expect(find.text('数据来源 / 版本'), findsNothing);
+    expect(find.text('本版更新'), findsOneWidget);
+    expect(find.text('赞助 MV2 或恢复购买'), findsOneWidget);
   });
 
   testWidgets('light theme exposes the MV2 tokens', (tester) async {

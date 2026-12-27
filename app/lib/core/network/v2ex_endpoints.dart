@@ -6,6 +6,15 @@ import 'dart:io' show Platform;
 /// Everything fragile lives here so a site change is a one-file diff.
 abstract final class V2exEndpoints {
   static const String host = 'www.v2ex.com';
+  static const String edgeOrigin = 'https://edge.v2ex.com';
+
+  // The official login may move between www and edge. Never generalize this
+  // to arbitrary subdomains or forward a password to a redirect target.
+  static bool isLoginOrigin(Uri uri) =>
+      uri.scheme == 'https' &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      (uri.origin == 'https://$host' || uri.origin == edgeOrigin);
 
   /// Overridable at compile time so the Flutter Web build can point both at a
   /// local CORS proxy (`--dart-define=V2EX_BASE_URL=http://127.0.0.1:9090/v2ex`

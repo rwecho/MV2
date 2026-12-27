@@ -81,6 +81,8 @@ Future<GoRouter> _pump(WidgetTester tester) async {
 void main() {
   testWidgets('guest opens Pro directly without signing in', (tester) async {
     await _pump(tester);
+    await tester.ensureVisible(find.text('MV2 Pro 永久版'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('MV2 Pro 永久版'));
     await tester.pumpAndSettle();
     expect(find.text('pro:profile'), findsOneWidget);
@@ -98,6 +100,8 @@ void main() {
   testWidgets('tapping 赞助榜 opens /honors with source=profile', (tester) async {
     await _pump(tester);
 
+    await tester.ensureVisible(find.text('赞助榜'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('赞助榜'));
     await tester.pumpAndSettle();
 

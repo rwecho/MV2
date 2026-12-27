@@ -32,9 +32,9 @@ name: Launch and tab navigation
 # Switch to Profile tab and verify key entries render.
 - tapOn: "我的"
 - extendedWaitUntil:
-    visible: "关于 MV2"
+    visible: "我的主题"
     timeout: 10000
-- assertVisible: "MV2 Pro 永久版"
+- assertVisible: "浏览历史"
 - takeScreenshot: 04_profile
 
 # Return to Home tab.

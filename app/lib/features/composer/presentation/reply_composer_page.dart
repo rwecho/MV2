@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/data/session_once.dart';
 import '../../../core/data/v2ex_providers.dart';
 import '../../../core/errors/failures.dart';
+import '../../../core/errors/feedback_issue.dart';
 import '../../../core/telemetry/mv2_analytics.dart';
 import '../../../core/telemetry/mv2_telemetry.dart';
 import '../../../core/text/base64_text.dart';
@@ -63,6 +64,20 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
   late final DraftStore _draftStore;
   Timer? _draftTimer;
   bool _sending = false;
+  String? _unconfirmed;
+  late final AppLifecycleListener _lifecycle;
+  void _flushDraft() {
+    if (_submitted || _draftRevision == 0) return;
+    _draftTimer?.cancel();
+    unawaited(
+      _draftStore.write(_draftKey, _controller.text).catchError((
+        Object error,
+        StackTrace stack,
+      ) {
+        Mv2Telemetry.recordNonFatal(error, stack, reason: 'draft.flush');
+      }),
+    );
+  }
 
   /// A topic page fetched while signed out carries no `once`, and the cached
   /// detail may still be the anonymous copy right after a sign-in. Attempt to
@@ -92,6 +107,7 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
   void initState() {
     super.initState();
     _draftStore = ref.read(draftStoreProvider);
+    _lifecycle = AppLifecycleListener(onInactive: _flushDraft);
     _controller.addListener(_onTextChanged);
     // Typing means the user wants the keyboard, not the emoji panel.
     _focusNode.addListener(() {
@@ -106,22 +122,8 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
   void dispose() {
     _draftTimer?.cancel();
     _savedTimer?.cancel();
-    // Flush text typed in the last debounce window; a submitted reply must not
-    // be resurrected as a draft.
-    final pending = _controller.text;
-    if (!_submitted) {
-      unawaited(() async {
-        try {
-          await _draftStore.write(_draftKey, pending);
-        } catch (error, stack) {
-          Mv2Telemetry.recordNonFatal(
-            error,
-            stack,
-            reason: 'draft.write $_draftKey',
-          );
-        }
-      }());
-    }
+    _lifecycle.dispose();
+    _flushDraft();
     _controller.removeListener(_onTextChanged);
     _controller.dispose();
     _focusNode.dispose();
@@ -147,7 +149,7 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
       if (mounted) setState(() => _draftStatus = '草稿读取失败');
       return;
     }
-    if (!mounted) return;
+    if (!mounted || _draftRevision != 0) return;
     if (saved != null && saved.isNotEmpty) {
       if (_controller.text.isEmpty) {
         _controller.value = TextEditingValue(
@@ -166,7 +168,11 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
     }
   }
 
+  String _lastText = '';
   void _onTextChanged() {
+    // Autofocus also notifies listeners when only the selection changes.
+    if (_lastText == _controller.text) return;
+    _lastText = _controller.text;
     // Rebuilds the 发送 enabled state and restarts the debounce.
     setState(() {});
     _savedTimer?.cancel();
@@ -237,11 +243,32 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
   }
 
   Future<void> _send(String? once) async {
-    if (_sending) return;
+    if (_sending || _submitted) return;
     // `[doge]`-style tokens become hosted image URLs only in the submitted
     // body; the editor and the saved draft keep the readable token.
     final content = Mv2EmojiLibrary.expandForSubmit(_controller.text).trim();
     if (content.isEmpty) return;
+    if (content == _unconfirmed) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('确认再次发送？'),
+          content: const Text('上次的回复可能已经发布。请先返回主题核对，避免重复回复。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('仍要发送'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true || _sending || _submitted) return;
+    }
+    _flushDraft();
     setState(() {
       _sending = true;
       _errors = const <String>[];
@@ -254,22 +281,25 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
       if (!mounted) return;
       if (token == null || token.isEmpty) {
         setState(() {
-          _errors = const <String>['无法获取回复凭证，请检查登录状态或稍后重试。你的输入已保留。'];
+          _errors = const <String>['暂时无法回复，请重试。你的输入已保留。'];
         });
         return;
       }
       var result = await ref
           .read(v2exApiProvider)
-          .replyToTopic(widget.topicId, content, token);
+          .replyToTopic(widget.topicId, content, token)
+          .timeout(const Duration(seconds: 30));
       // `once` rotates on every page render; a CSRF rejection means our copy is
       // stale, so re-scrape the topic page and retry exactly once.
       if (result.looksLikeOnceFailure) {
         final fresh = await _refreshOnce();
+        if (!mounted) return;
         if (fresh != null && fresh != token) {
           token = fresh;
           result = await ref
               .read(v2exApiProvider)
-              .replyToTopic(widget.topicId, content, token);
+              .replyToTopic(widget.topicId, content, token)
+              .timeout(const Duration(seconds: 30));
         }
       }
       if (!mounted) return;
@@ -300,9 +330,10 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
       }
       setState(() {
         _sending = false;
-        _errors = result.errors.isEmpty
-            ? const <String>['发送失败，请稍后重试。']
-            : result.errors;
+        _errors = userValidationMessages(
+          result.errors,
+          fallback: '发送失败，请稍后重试。',
+        );
       });
       Mv2Telemetry.recordNonFatal(
         StateError('reply rejected'),
@@ -318,7 +349,7 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
         result: 'failed',
       );
     } on AuthFailure catch (failure) {
-      // 401/403 mid-session: sign the stale session out before surfacing.
+      if (!mounted) return;
       await ref.read(authControllerProvider.notifier).handleAuthFailure();
       if (!mounted) return;
       setState(() {
@@ -332,11 +363,18 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
         result: 'auth_required',
       );
     } on Failure catch (failure) {
-      // Includes RateLimitFailure, whose message must be shown verbatim.
+      FeedbackIssue.note(failure);
+      if (failure is NetworkFailure ||
+          failure is ServerFailure ||
+          failure is ParseFailure) {
+        _unconfirmed = content;
+      }
       if (!mounted) return;
       setState(() {
         _sending = false;
-        _errors = <String>[failure.message];
+        _errors = <String>[
+          _unconfirmed == content ? '无法确认是否发布，请先查看主题。已保留草稿。' : failure.message,
+        ];
       });
       Mv2Analytics.logReplySubmit(
         topicId: widget.topicId,
@@ -351,6 +389,7 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
         reason: 'reply.submit ${widget.topicId}',
       );
       if (!mounted || _submitted) return;
+      _unconfirmed = content;
       setState(() {
         _errors = const <String>['暂时无法确认发送结果，请先查看话题是否已有这条回复；你的输入仍保留在这里。'];
       });
@@ -442,116 +481,125 @@ class _ReplyComposerPageState extends ConsumerState<ReplyComposerPage> {
     // than a permanently disabled button after one failed background fetch.
     final canSend = signedIn && !_sending && _controller.text.trim().isNotEmpty;
 
-    return Mv2PageScaffold(
-      header: Mv2SecondaryHeader(
-        title: '回复',
-        leadingIcon: Icons.close_rounded,
-        onBack: () => Navigator.of(context).maybePop(),
-        actions: <Widget>[
-          Mv2TextButton(
-            label: '发送',
-            loading: _sending,
-            enabled: canSend,
-            onPressed: canSend ? () => unawaited(_send(once)) : null,
-          ),
-        ],
-      ),
-      child: Column(
-        children: <Widget>[
-          Flexible(
-            flex: 0,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.22,
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
+    return PopScope(
+      canPop: !_sending || _submitted,
+      child: Mv2PageScaffold(
+        header: Mv2SecondaryHeader(
+          title: '回复',
+          leadingIcon: Icons.close_rounded,
+          onBack: () => Navigator.of(context).maybePop(),
+          actions: <Widget>[
+            Mv2TextButton(
+              label: '发送',
+              loading: _sending,
+              enabled: canSend,
+              onPressed: canSend ? () => unawaited(_send(once)) : null,
+            ),
+          ],
+        ),
+        child: Column(
+          children: <Widget>[
+            Flexible(
+              flex: 0,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.22,
                 ),
-                child: topic != null
-                    ? _ReplyContext(
-                        topic: topic,
-                        reply: quotedReply,
-                        expanded: _quoteExpanded,
-                        onToggle: () =>
-                            setState(() => _quoteExpanded = !_quoteExpanded),
-                      )
-                    : detail.hasError
-                    ? Mv2StateView(
-                        kind: Mv2StateKind.error,
-                        compact: true,
-                        description: mv2DescribeError(detail.error!),
-                        actionLabel: '重试',
-                        onAction: () => ref.invalidate(
-                          topicDetailProvider(TopicDetailArgs(widget.topicId)),
-                        ),
-                      )
-                    : const LinearProgressIndicator(minHeight: 1),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
+                  child: topic != null
+                      ? _ReplyContext(
+                          topic: topic,
+                          reply: quotedReply,
+                          expanded: _quoteExpanded,
+                          onToggle: () =>
+                              setState(() => _quoteExpanded = !_quoteExpanded),
+                        )
+                      : detail.hasError
+                      ? Mv2StateView(
+                          kind: Mv2StateKind.error,
+                          compact: true,
+                          description: mv2DescribeError(detail.error!),
+                          actionLabel: '重试',
+                          onAction: () => ref.invalidate(
+                            topicDetailProvider(
+                              TopicDetailArgs(widget.topicId),
+                            ),
+                          ),
+                        )
+                      : const LinearProgressIndicator(minHeight: 1),
+                ),
               ),
             ),
-          ),
-          Divider(height: 1, color: colors.divider),
-          if (!canReply && !_sending)
-            _ReplyPermissionBanner(
-              signedIn: signedIn,
-              loading: detail.isLoading || auth.isLoading,
-              onLogin: _goLogin,
-              onRetry: () => unawaited(_retryOnce()),
-            ),
-          if (_errors.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: _ComposerErrorBanner(errors: _errors),
-            ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              child: TextField(
-                controller: _controller,
-                focusNode: _focusNode,
-                autofocus: true,
-                expands: true,
-                maxLines: null,
-                minLines: null,
-                keyboardType: TextInputType.multiline,
-                textAlignVertical: TextAlignVertical.top,
-                cursorColor: colors.accent,
-                style: context.text.body.copyWith(color: colors.textPrimary),
-                decoration: InputDecoration(
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                  hintText: '写下你的回复…',
-                  hintStyle: context.text.body.copyWith(
-                    color: colors.textTertiary,
+            Divider(height: 1, color: colors.divider),
+            if (!canReply && !_sending)
+              _ReplyPermissionBanner(
+                signedIn: signedIn,
+                loading: detail.isLoading || auth.isLoading,
+                onLogin: _goLogin,
+                onRetry: () => unawaited(_retryOnce()),
+              ),
+            if (_errors.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                child: _ComposerErrorBanner(errors: _errors),
+              ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  readOnly: _sending,
+                  autofocus: true,
+                  expands: true,
+                  maxLines: null,
+                  minLines: null,
+                  keyboardType: TextInputType.multiline,
+                  textAlignVertical: TextAlignVertical.top,
+                  cursorColor: colors.accent,
+                  style: context.text.body.copyWith(color: colors.textPrimary),
+                  decoration: InputDecoration(
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.zero,
+                    hintText: '写下你的回复…',
+                    hintStyle: context.text.body.copyWith(
+                      color: colors.textTertiary,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (_emojiOpen)
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.28,
+            if (_emojiOpen && !_sending)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.28,
+                ),
+                child: SingleChildScrollView(
+                  child: ComposerEmojiPanel(onSelect: _insertAtCursor),
+                ),
               ),
-              child: SingleChildScrollView(
-                child: ComposerEmojiPanel(onSelect: _insertAtCursor),
+            SafeArea(
+              top: false,
+              child: IgnorePointer(
+                ignoring: _sending,
+                child: _ComposerToolbar(
+                  onInsertImage: _insertAtCursor,
+                  emojiOpen: _emojiOpen,
+                  onToggleEmoji: _toggleEmoji,
+                  onBase64: _encodeBase64,
+                  draftStatus: _draftStatus,
+                ),
               ),
             ),
-          SafeArea(
-            top: false,
-            child: _ComposerToolbar(
-              onInsertImage: _insertAtCursor,
-              emojiOpen: _emojiOpen,
-              onToggleEmoji: _toggleEmoji,
-              onBase64: _encodeBase64,
-              draftStatus: _draftStatus,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -579,9 +627,9 @@ class _ReplyPermissionBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final message = loading
-        ? '正在获取回复权限…'
+        ? '正在准备回复…'
         : signedIn
-        ? '回复权限已失效，请重试或重新登录。'
+        ? '暂时无法回复，请重试或重新登录。'
         : '登录 V2EX 账号后才能回复。';
 
     return Container(
@@ -750,13 +798,6 @@ class _ReplyContext extends StatelessWidget {
               style: context.text.bodySmall.copyWith(
                 color: context.colors.textSecondary,
               ),
-            ),
-          ),
-        if (expanded && excerpt.isEmpty && target == null)
-          Text(
-            '收起编辑器可查看主题全文',
-            style: context.text.metadata.copyWith(
-              color: context.colors.textTertiary,
             ),
           ),
       ],
