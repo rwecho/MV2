@@ -366,7 +366,7 @@ void main() {
       const realFeed =
           'https://www.v2ex.com/n/01fd931034463e01e146d5adada62de86926702d.xml';
 
-      Future<_RecordingPost> runAuthRace({String? cachedFeed}) async {
+      Future<_RecordingPost> runAuthRace({String? cachedFeed, bool logout = false}) async {
         SharedPreferences.setMockInitialValues(<String, Object>{
           'mv2.push.feedUrl': ?cachedFeed,
         });
@@ -424,6 +424,13 @@ void main() {
         await tester.pump();
         await tester.pump();
 
+        if (logout) {
+          await container.read(authControllerProvider.notifier).signOut();
+          await tester.pump();
+          await tester.pump();
+          expect(await pushService.cachedFeedUrl(), isNull);
+        }
+
         // Unmount before next run so rootNavigatorKey and listener state reset.
         await tester.pumpWidget(const SizedBox.shrink());
         return post;
@@ -438,6 +445,10 @@ void main() {
       final withFeed = await runAuthRace(cachedFeed: realFeed);
       expect(withFeed.calls, hasLength(1));
       expect(withFeed.calls.single['feedUrl'], realFeed);
+
+      final signedOut = await runAuthRace(cachedFeed: realFeed, logout: true);
+      expect(signedOut.calls, hasLength(2));
+      expect(signedOut.calls.last, {'fcmToken': 'fcm-tok-1'});
     },
   );
 }

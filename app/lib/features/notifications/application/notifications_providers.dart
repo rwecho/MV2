@@ -35,10 +35,9 @@ final notificationsPageProvider = FutureProvider.family<NotificationPage, int>((
   ref,
   page,
 ) async {
+  ref.watch(currentUsernameProvider);
   final blocked = ref.watch(blockedUsersProvider);
-  final result = await ref
-      .watch(v2exApiProvider)
-      .notifications(page: page);
+  final result = await ref.watch(v2exApiProvider).notifications(page: page);
   if (blocked.isEmpty || result.isSignedOut) return result;
   return result.copyWith(
     groups: BlockedContent.notificationGroups(blocked, result.groups),
@@ -47,6 +46,7 @@ final notificationsPageProvider = FutureProvider.family<NotificationPage, int>((
 
 /// First notifications page — the simple handle for callers that do not page.
 final notificationsProvider = FutureProvider<NotificationPage>((ref) async {
+  ref.watch(currentUsernameProvider);
   final blocked = ref.watch(blockedUsersProvider);
   final result = await ref.watch(v2exApiProvider).notifications();
   if (blocked.isEmpty || result.isSignedOut) return result;
@@ -119,22 +119,66 @@ class NotificationsState {
 /// [NotificationsState.isLoading] and by notification id while merging, so a
 /// fast scroll cannot queue the same page twice.
 class NotificationsController extends Notifier<NotificationsState> {
+  // IndexedStack keeps the tab mounted across account changes. Invalidate
+  // both the rendered rows and any outstanding requests, including pagination.
+  int _generation = 0;
+  Completer<NotificationPage?>? _pending;
+
+  // A cached FutureProvider invalidated without another subscriber can leave
+  // its old .future unresolved. Finish the refresh indicator on cancellation.
+  void _cancelPending() {
+    _pending?.complete(null);
+    _pending = null;
+  }
+
+  Future<NotificationPage?> _waitFor(Future<NotificationPage> page) async {
+    _cancelPending();
+    final cancel = _pending = Completer<NotificationPage?>();
+    try {
+      return await Future.any([page, cancel.future]);
+    } finally {
+      if (identical(cancel, _pending)) _pending = null;
+    }
+  }
+
+  bool _current(int request) => ref.mounted && request == _generation;
+
   @override
   NotificationsState build() {
-    Future<void>(() => _loadFirstPage());
+    final request = ++_generation;
+    ref.onDispose(_cancelPending);
+    final owner = ref.watch(currentUsernameProvider);
+    if (owner == null) {
+      final loading = ref.watch(
+        authControllerProvider.select((a) => a.isLoading),
+      );
+      return NotificationsState(isSignedOut: !loading, isLoading: loading);
+    }
+    Future.microtask(() {
+      if (_current(request)) return _loadFirstPage();
+    });
     return const NotificationsState();
   }
 
   /// Re-runs the first page from scratch (error-state 重试 action).
   Future<void> refresh() async {
+    if (ref.read(currentUsernameProvider) == null) return;
     ref.invalidate(notificationsProvider);
+    ref.invalidate(notificationsPageProvider);
     await _loadFirstPage();
   }
 
   Future<void> _loadFirstPage() async {
-    state = state.copyWith(isLoading: true, failed: false, clearFailure: true);
+    final request = ++_generation;
+    state = state.copyWith(
+      isLoading: true,
+      isLoadingMore: false,
+      failed: false,
+      clearFailure: true,
+    );
     try {
-      final page = await ref.read(notificationsProvider.future);
+      final page = await _waitFor(ref.read(notificationsProvider.future));
+      if (page == null || !_current(request)) return;
       state = NotificationsState(
         groups: page.groups,
         pagination: page.pagination,
@@ -151,9 +195,18 @@ class NotificationsController extends Notifier<NotificationsState> {
         unawaited(ref.read(authControllerProvider.notifier).refreshAccount());
         // This page is the only place the account's private feed URL appears,
         // and the push worker needs it to poll for new notifications.
-        unawaited(ref.read(pushServiceProvider).register(feedUrl: page.feedUrl));
+        if (page.feedUrl != null) {
+          unawaited(
+            ref.read(pushServiceProvider).register(feedUrl: page.feedUrl),
+          );
+        }
+      } else {
+        unawaited(
+          ref.read(authControllerProvider.notifier).handleAuthFailure(),
+        );
       }
     } catch (error) {
+      if (!_current(request)) return;
       state = state.copyWith(
         isLoading: false,
         failed: true,
@@ -165,16 +218,28 @@ class NotificationsController extends Notifier<NotificationsState> {
   /// Appends the next page when the list approaches the bottom.
   Future<void> loadMore() async {
     if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    final request = _generation;
     final next = state.pagination.current + 1;
     state = state.copyWith(isLoadingMore: true, clearFailure: true);
     try {
-      final page = await ref.read(notificationsPageProvider(next).future);
+      final page = await _waitFor(
+        ref.read(notificationsPageProvider(next).future),
+      );
+      if (page == null || !_current(request)) return;
+      if (page.isSignedOut) {
+        state = const NotificationsState(isSignedOut: true, isLoading: false);
+        unawaited(
+          ref.read(authControllerProvider.notifier).handleAuthFailure(),
+        );
+        return;
+      }
       state = state.copyWith(
         groups: _mergeGroups(state.groups, page.groups),
         pagination: page.pagination,
         isLoadingMore: false,
       );
     } catch (error) {
+      if (!_current(request)) return;
       state = state.copyWith(
         isLoadingMore: false,
         failure: error is Failure ? error : const ServerFailure(),

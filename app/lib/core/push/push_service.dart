@@ -8,8 +8,10 @@ import '../telemetry/mv2_analytics.dart';
 import 'push_gateway.dart';
 
 /// `POST`s a registration body to the worker; returns whether it was accepted.
-typedef PushRegisterPost =
-    Future<bool> Function(String url, Map<String, Object?> body);
+typedef PushRegisterPost = Future<bool> Function(
+  String url,
+  Map<String, Object?> body,
+);
 
 /// One `register()` attempt's ending — reported as the `push_register`
 /// analytics result. 只记枚举,不记 token / feedUrl(PII)。
@@ -76,6 +78,18 @@ class Mv2PushService {
   static const String _kRegisteredToken = 'mv2.push.registeredToken';
   static const String _kRegisteredFeed = 'mv2.push.registeredFeedUrl';
 
+  static const String _pendingRemoval = 'mv2.push.pendingRemoval';
+
+  // Serialize changes to the worker's token-keyed registration. A slow logout
+  // must never delete a newer account's subscription for the same device.
+  Future<void> _tail = Future.value();
+  int _generation = 0;
+  Future<T> _ordered<T>(Future<T> Function() action) {
+    final next = _tail.then((_) => action());
+    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
   final Mv2PushGateway _gateway;
   final bool Function() _isEnabled;
   final PushRegisterPost _post;
@@ -89,6 +103,7 @@ class Mv2PushService {
       <StreamSubscription<Object?>>[];
 
   Future<void>? _starting;
+
   /// Notification taps (cold start included) as raw FCM `data` maps — feed
   /// them to `Mv2PushPayload.routeFor`.
   Stream<Map<String, Object?>> get openedPayloads => _opened.stream;
@@ -109,8 +124,9 @@ class Mv2PushService {
   Future<void> start() => _starting ??= _start();
 
   Future<void> _start() async {
+    final removal = retryRemoval();
     await _gateway.initialize();
-    if (!_gateway.isAvailable) return;
+    if (!_gateway.isAvailable || _opened.isClosed) return removal;
 
     _subscriptions.add(
       _gateway.tokenRefreshes().listen((_) => unawaited(register())),
@@ -121,6 +137,7 @@ class Mv2PushService {
     // A tap that cold-started the app fires before anyone was listening.
     final initial = await _gateway.initialOpened();
     if (initial != null && !_opened.isClosed) _opened.add(initial);
+    await removal;
   }
 
   /// Enrols this device, reusing the remembered feed URL when [feedUrl] is not
@@ -130,16 +147,26 @@ class Mv2PushService {
   /// both the analytics payload and the caller-visible result.
   Future<PushRegisterOutcome> register({String? feedUrl}) async {
     try {
-      if (!_isEnabled()) return _done(PushRegisterOutcome.disabled);
+      final request = _generation;
+      bool cancelled() => request != _generation || !_isEnabled();
+      if (cancelled()) return _done(PushRegisterOutcome.disabled);
       await start();
       if (!_gateway.isAvailable) return _done(PushRegisterOutcome.unavailable);
 
       final prefs = await _prefs();
-      final feed = _validFeed(feedUrl) ?? _validFeed(prefs.getString(_kFeedUrl));
-      // No feed URL yet: the account has never opened /notifications.
+      if (cancelled()) return _done(PushRegisterOutcome.disabled);
+      // Logout can still be waiting for a previous POST. Never read the
+      // outgoing account's URL or persist a replacement ahead of that logout.
+      final feed = await _ordered<String?>(() async {
+        if (cancelled()) return null;
+        final value = _validFeed(feedUrl ?? prefs.getString(_kFeedUrl));
+        if (value != null && feedUrl != null) {
+          await prefs.setString(_kFeedUrl, value);
+        }
+        return value;
+      });
+      if (cancelled()) return _done(PushRegisterOutcome.disabled);
       if (feed == null) return _done(PushRegisterOutcome.noFeedUrl);
-
-      if (feedUrl != null) await prefs.setString(_kFeedUrl, feed);
 
       // Asked here rather than at launch: by the time we know the account has
       // notifications, the prompt has context. A denial is final until the user
@@ -153,21 +180,34 @@ class Mv2PushService {
         return _done(PushRegisterOutcome.noToken);
       }
 
-      final unchanged =
-          prefs.getString(_kRegisteredToken) == token &&
-          prefs.getString(_kRegisteredFeed) == feed;
-      if (unchanged) return _done(PushRegisterOutcome.unchanged);
+      return await _ordered(() async {
+        if (cancelled() || prefs.getString(_kFeedUrl) != feed) {
+          return _done(PushRegisterOutcome.disabled);
+        }
+        final unchanged =
+            prefs.getString(_kRegisteredToken) == token &&
+            prefs.getString(_kRegisteredFeed) == feed;
+        if (unchanged) return _done(PushRegisterOutcome.unchanged);
 
-      final accepted = await _post('$workerBaseUrl/register', <String, Object?>{
-        'feedUrl': feed,
-        'fcmToken': token,
-        'deviceType': _deviceType(),
+        final accepted = await _post(
+          '$workerBaseUrl/register',
+          <String, Object?>{
+            'feedUrl': feed,
+            'fcmToken': token,
+            'deviceType': _deviceType(),
+          },
+        );
+        if (!accepted) return _done(PushRegisterOutcome.failed);
+
+        // Registration replaces an older subscription on this token. Never
+        // replay its pending deletion over the newly accepted account.
+        if (prefs.getStringList(_pendingRemoval)?.contains(token) ?? false) {
+          await _forgetRemoval(prefs, token);
+        }
+        await prefs.setString(_kRegisteredToken, token);
+        await prefs.setString(_kRegisteredFeed, feed);
+        return _done(PushRegisterOutcome.registered);
       });
-      if (!accepted) return _done(PushRegisterOutcome.failed);
-
-      await prefs.setString(_kRegisteredToken, token);
-      await prefs.setString(_kRegisteredFeed, feed);
-      return _done(PushRegisterOutcome.registered);
     } catch (_) {
       // Push is best-effort: a network/plugin failure must not surface as a
       // broken notifications page.
@@ -181,35 +221,74 @@ class Mv2PushService {
     return outcome;
   }
 
-  /// Drops the remembered feed URL (used when the account signs out).
-  Future<void> forgetFeedUrl() async {
-    await (await _prefs()).remove(_kFeedUrl);
+  /// Invalidate outstanding permission/token requests synchronously. Keep
+  /// only tokens needed for a retry, never the previous account's feed URL.
+  Future<void> unregister() {
+    _generation++;
+    return _ordered(() async {
+      try {
+        final prefs = await _prefs();
+        await _detach(prefs);
+        await _flushRemovals(prefs);
+      } catch (_) {
+        // A storage failure must not block local sign-out.
+      }
+    });
   }
 
-  /// Stops server-side polling for this device (推送通知 switched off).
-  ///
-  /// Best-effort and additive: older worker deployments answer 404 for
-  /// `/unregister`, in which case the local state is still cleared but the
-  /// worker keeps polling until it is redeployed.
-  Future<void> unregister() async {
+  Future<void> _detach(SharedPreferences prefs) async {
+    final token = prefs.getString(_kRegisteredToken);
+    await prefs.remove(_kFeedUrl);
+    await prefs.remove(_kRegisteredFeed);
+    if (token == null || token.isEmpty) return;
+    await prefs.setStringList(
+      _pendingRemoval,
+      {...?prefs.getStringList(_pendingRemoval), token}.toList(),
+    );
+    await prefs.remove(_kRegisteredToken);
+  }
+
+  /// Also repair the orphaned registrations left by earlier versions, which
+  /// removed only the active feed URL on logout.
+  Future<void> retryRemoval() => _ordered(() async {
     try {
       final prefs = await _prefs();
-      final token =
-          prefs.getString(_kRegisteredToken) ?? await _gateway.token();
-      if (token == null || token.isEmpty) return;
-
-      await _post('$workerBaseUrl/unregister', <String, Object?>{
-        'fcmToken': token,
-      });
-      await prefs.remove(_kRegisteredToken);
-      await prefs.remove(_kRegisteredFeed);
-      await prefs.remove(_kFeedUrl);
+      if (!prefs.containsKey(_kFeedUrl) &&
+          (prefs.containsKey(_kRegisteredToken) ||
+              prefs.containsKey(_kRegisteredFeed))) {
+        await _detach(prefs);
+      }
+      await _flushRemovals(prefs);
     } catch (_) {
-      // Same contract as register: never surface a push failure in the UI.
+      // Retry on the next startup or resume.
+    }
+  });
+
+  Future<void> _flushRemovals(SharedPreferences prefs) async {
+    for (final token
+        in prefs.getStringList(_pendingRemoval) ?? const <String>[]) {
+      try {
+        if (await _post('$workerBaseUrl/unregister', {'fcmToken': token})) {
+          await _forgetRemoval(prefs, token);
+        }
+      } catch (_) {
+        // A network failure leaves this token pending.
+      }
+    }
+  }
+
+  Future<void> _forgetRemoval(SharedPreferences prefs, String token) async {
+    final remaining = prefs.getStringList(_pendingRemoval) ?? <String>[];
+    remaining.remove(token);
+    if (remaining.isEmpty) {
+      await prefs.remove(_pendingRemoval);
+    } else {
+      await prefs.setStringList(_pendingRemoval, remaining);
     }
   }
 
   Future<void> dispose() async {
+    _generation++;
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }

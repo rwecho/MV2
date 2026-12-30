@@ -14,7 +14,11 @@ import 'widget_snapshot.dart';
 /// widget would lose its previews every time the unread number moved.
 class WidgetPreviewController extends Notifier<NotificationPage?> {
   @override
-  NotificationPage? build() => null;
+  NotificationPage? build() {
+    // A direct account switch must also discard the previous previews.
+    ref.watch(currentUsernameProvider);
+    return null;
+  }
 
   void set(NotificationPage page) => state = page;
 

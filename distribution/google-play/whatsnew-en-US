@@ -1,4 +1,3 @@
-• Add favorite nodes to Home, reorder tabs, and choose a starting tab.
-• Resume reading a discussion and tap a username to see public topics and replies.
-• Fixed a sign-in page loading issue and improved reply drafts and image upload messages.
-• Simplified the node, profile, and settings pages. You can now attach a screenshot to feedback.
+• Fixed an issue where notifications from a previous account could appear after switching accounts.
+• Signing out now unsubscribes this device from push notifications. If you’re offline, MV2 retries when you reopen or return to the app.
+• Fixed a loading issue when switching accounts while viewing notifications.

@@ -266,6 +266,103 @@ void main() {
   });
 
   group('Mv2PushService.unregister', () {
+    test('logout during startup cannot resurrect a private feed', () async {
+      gateway.initializeGate = Completer<void>();
+      final service = buildService();
+      final registration = service.register(feedUrl: _feed);
+      final logout = service.unregister();
+      gateway.initializeGate!.complete();
+      await Future.wait<void>([registration.then((_) {}), logout]);
+      expect(await service.cachedFeedUrl(), isNull);
+      expect(post.paths, isNot(contains('/register')));
+    });
+
+    test(
+      'offline logout forgets the feed and retries only removal after restart',
+      () async {
+        final service = buildService();
+        await service.register(feedUrl: _feed);
+        post.accepted = false;
+        await service.unregister();
+        expect(await service.cachedFeedUrl(), isNull);
+        post.accepted = true;
+        final next = buildService();
+        await next.start();
+        expect(post.paths, ['/register', '/unregister', '/unregister']);
+        expect(post.calls.last, {'fcmToken': 'tok-1'});
+        await next.register();
+        expect(post.calls, hasLength(3));
+      },
+    );
+
+    test(
+      'logout after permission denial removes cached private data',
+      () async {
+        gateway.permissionGranted = false;
+        gateway.fcmToken = null;
+        final service = buildService();
+        await service.register(feedUrl: _feed);
+        await service.unregister();
+        expect(await service.cachedFeedUrl(), isNull);
+      },
+    );
+
+    test('upgrades remove an orphan left by a previous logout', () async {
+      SharedPreferences.setMockInitialValues({
+        'mv2.push.registeredToken': 'legacy',
+        'mv2.push.registeredFeedUrl': _feed,
+      });
+      final service = buildService();
+      await service.start();
+      expect(post.paths, ['/unregister']);
+      expect(post.calls.single, {'fcmToken': 'legacy'});
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    });
+
+    test(
+      'an in-flight registration is removed before the next login',
+      () async {
+        final entered = Completer<void>();
+        final resume = Completer<void>();
+        final service = Mv2PushService(
+          pushGateway: gateway,
+          post: (url, body) async {
+            if (!entered.isCompleted) {
+              entered.complete();
+              await resume.future;
+            }
+            return post.call(url, body);
+          },
+        );
+        final first = service.register(feedUrl: _feed);
+        await entered.future;
+        final logout = service.unregister();
+        const next = 'https://www.v2ex.com/n/next.xml';
+        final login = service.register(feedUrl: next);
+        await pumpEventQueue();
+        resume.complete();
+        await first;
+        await logout;
+        await login;
+        expect(post.paths, ['/register', '/unregister', '/register']);
+        expect(await service.cachedFeedUrl(), next);
+      },
+    );
+
+    test(
+      'retry after re-enrolment cannot delete a replacement on the same token',
+      () async {
+        final service = buildService();
+        await service.register(feedUrl: _feed);
+        post.accepted = false;
+        await service.unregister();
+        post.accepted = true;
+        await service.register(feedUrl: 'https://www.v2ex.com/n/b.xml');
+        await service.retryRemoval();
+        expect(post.paths, ['/register', '/unregister', '/register']);
+      },
+    );
+
     test('drops the device server-side and locally', () async {
       final service = buildService();
       await service.register(feedUrl: _feed);

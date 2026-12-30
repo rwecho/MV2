@@ -202,7 +202,10 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_offerClipboardLink());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_offerClipboardLink());
+      unawaited(ref.read(pushServiceProvider).retryRemoval());
+    }
   }
 
   void _open(String raw) {
@@ -355,11 +358,12 @@ class _Mv2DeepLinkListenerState extends ConsumerState<Mv2DeepLinkListener>
       previous,
       next,
     ) {
-      final wasSignedIn = previous?.value?.isSignedIn ?? false;
-      final isSignedIn = next.value?.isSignedIn ?? false;
-      if (wasSignedIn && !isSignedIn) {
-        unawaited(ref.read(pushServiceProvider).forgetFeedUrl());
-      } else if (isSignedIn) {
+      final owner = previous?.value?.username;
+      if (owner != null && owner != next.value?.username) {
+        // Do not reuse a cached URL for a different login, even if the old
+        // registration is still waiting for permission or a network response.
+        unawaited(ref.read(pushServiceProvider).unregister());
+      } else if (next.value?.isSignedIn ?? false) {
         _maybeRunColdStartPushRegister();
       }
     });
